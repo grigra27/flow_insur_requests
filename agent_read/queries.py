@@ -1,6 +1,6 @@
 from types import SimpleNamespace
 
-from django.db.models import OuterRef, Q, Subquery
+from django.db.models import Count, OuterRef, Q, Subquery
 from insurance_requests.models import InsuranceRequest
 from summaries.models import (
     InsuranceOffer,
@@ -193,12 +193,14 @@ def summary(alias, op, qs, args, after, fixture):
                 if fixture["assembly_handoff_verified"]
                 else None,
                 variant_risk=responses.filter(osvr_status="variant_2").exists()
-                or offers.filter(franchise_2__isnull=False)
-                .values("franchise_2")
-                .distinct()
-                .order_by()
-                .count()
-                > 1,
+                or offers.order_by()
+                .values("company_name")
+                .annotate(
+                    first_values=Count("franchise_1", distinct=True),
+                    second_values=Count("franchise_2", distinct=True),
+                )
+                .filter(Q(first_values__gt=1) | Q(second_values__gt=1))
+                .exists(),
                 revision=revision,
             ),
             warnings=[] if fixture["assembly_handoff_verified"] else ["CONTRACT_UNVERIFIED"],
