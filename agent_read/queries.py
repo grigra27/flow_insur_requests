@@ -189,7 +189,9 @@ def summary(alias, op, qs, args, after, fixture):
                     SimpleNamespace(
                         created_at=s["request__created_at"], insurance_type=s["request__insurance_type"]
                     )
-                ),
+                )
+                if fixture["assembly_handoff_verified"]
+                else None,
                 variant_risk=responses.filter(osvr_status="variant_2").exists()
                 or offers.filter(franchise_2__isnull=False)
                 .values("franchise_2")
@@ -198,7 +200,8 @@ def summary(alias, op, qs, args, after, fixture):
                 .count()
                 > 1,
                 revision=revision,
-            )
+            ),
+            warnings=[] if fixture["assembly_handoff_verified"] else ["CONTRACT_UNVERIFIED"],
         )
     statuses = SummaryCompanyStatus.objects.using(alias).filter(summary__in=scoped)
     records = list(
@@ -207,6 +210,9 @@ def summary(alias, op, qs, args, after, fixture):
         .values("company__name", "status")[:51]
     )
     complete = len(records) <= 50 and not statuses.exclude(company__name__in=codes).exists()
+    complete = (
+        complete and not all_offers.exclude(company_name__in=statuses.values("company__name")).exists()
+    )
     companies = [
         dict(
             company_code=codes[r["company__name"]],
