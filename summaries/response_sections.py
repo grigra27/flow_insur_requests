@@ -297,7 +297,7 @@ EQUIPMENT_ASSEMBLY = ResponseSection(
         SectionField('equipment_assembly_cost_basis', 'Порядок и база начисления', TEXT, required=False,
                      hint='За доплату — обязательно: база тарифа; премия за год / весь срок / одну операцию / иной порядок.'),
         SectionField('equipment_assembly_terms', 'Ограничения и условия', TEXT, required=False,
-                     hint='Франшиза, исключения, лимиты, период покрытия. Для «Не применимо» обязательно укажите причину.'),
+                     hint='Франшиза, исключения, лимиты, период покрытия. Для «Не применимо» пояснение необязательно.'),
     ),
     summary_column='Монтаж/демонтаж',
 )

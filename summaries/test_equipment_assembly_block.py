@@ -172,10 +172,16 @@ class AssemblyValidationTests(SimpleTestCase):
         with self.assertRaisesMessage(EquipmentAssemblyError, 'порядок и базу'):
             clean_values(_values('separate', cost=15000))
 
-    def test_not_applicable_requires_reason(self):
+    def test_not_applicable_explanation_optional(self):
         for terms in ('', '—', '...'):
-            with self.subTest(terms=terms), self.assertRaisesMessage(EquipmentAssemblyError, 'причину'):
-                clean_values(_values('not_applicable', terms=terms))
+            with self.subTest(terms=terms):
+                result = clean_values(_values('not_applicable', terms=terms))
+                self.assertEqual(result['equipment_assembly_status'], 'not_applicable')
+                self.assertEqual(result['equipment_assembly_terms'], terms)
+
+    def test_not_applicable_keeps_voluntary_explanation(self):
+        result = clean_values(_values('not_applicable', terms='Монтаж не предусмотрен конструкцией'))
+        self.assertEqual(result['equipment_assembly_terms'], 'Монтаж не предусмотрен конструкцией')
 
     def test_other_statuses_clear_old_cost_and_basis(self):
         for status in ('included', 'declined', 'not_applicable'):
@@ -273,6 +279,20 @@ class AssemblyFlowTests(TestCase):
         self._process(_values('not_applicable', terms='Монтаж не предусмотрен конструкцией'))
         self.assertEqual(self._response().equipment_assembly_status, 'not_applicable')
 
+    def test_import_not_applicable_without_explanation(self):
+        self._process(_values('not_applicable'))
+        response = self._response()
+        self.assertEqual(response.equipment_assembly_status, 'not_applicable')
+        self.assertEqual(response.equipment_assembly_terms, '')
+
+    def test_manual_edit_not_applicable_without_explanation(self):
+        self._offer()
+        response = self._post(**_values('not_applicable'))
+        self.assertEqual(response.status_code, 200, response.content)
+        saved = self._response()
+        self.assertEqual(saved.equipment_assembly_status, 'not_applicable')
+        self.assertEqual(saved.equipment_assembly_terms, '')
+
     def test_import_separate_text_rate(self):
         self._process(_values('separate', rate='0,15%', cost_basis='От страховой суммы за год'))
         self.assertEqual(self._response().equipment_assembly_rate, Decimal('.15'))
@@ -295,7 +315,7 @@ class AssemblyFlowTests(TestCase):
         self.assertEqual(response.equipment_assembly_terms, 'Франшиза 10 000 ₽')
 
     def test_invalid_imports_rejected_before_database_writes(self):
-        invalid = ({}, _values('separate'), _values('separate', cost=15000), _values('not_applicable'),
+        invalid = ({}, _values('separate'), _values('separate', cost=15000),
                    _values('unknown'), _values('separate', cost=-1, cost_basis='За год'),
                    _values('included', rate='-0,15%'))
         for values in invalid:
@@ -370,7 +390,7 @@ class AssemblyFlowTests(TestCase):
 
     def test_invalid_manual_edits_leave_previous_response_untouched(self):
         self._process(_values('included'))
-        for values in (_values('separate'), _values('not_applicable'), _values('maybe'), _values('included', cost='-1'), _values('')):
+        for values in (_values('separate'), _values('maybe'), _values('included', cost='-1'), _values('')):
             with self.subTest(values=values):
                 response = self._post(**values)
                 self.assertEqual(response.status_code, 400)
@@ -448,6 +468,7 @@ class AssemblyFlowTests(TestCase):
     def test_export_all_statuses_and_no_answer(self):
         self._offer()
         for status, terms, expected in (('included', '', 'Включено'), ('declined', '', 'Не страхуем'),
+                                         ('not_applicable', '', 'Не применимо'),
                                          ('not_applicable', 'Технически не требуется', 'Не применимо'), ('', '', 'Нет данных')):
             with self.subTest(status=status):
                 save_response(self.summary, 'Согаз', _values(status, terms=terms), 2)
