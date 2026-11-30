@@ -430,7 +430,7 @@ def _write_section(ws, row: int, section, state: str, request, names: dict, vali
     if section.key == 'equipment_assembly':
         description = ('Повреждение или гибель самой застрахованной спецтехники при монтаже, демонтаже, сборке и разборке. '
                        'За доплату: положительный тариф или премия и порядок/база начисления. '
-                       '«Не применимо»: объясните причину. Доплату не включайте в премию по годам.')
+                       '«Не применимо»: пояснение необязательно. Доплату не включайте в премию по годам.')
         ws.merge_cells(f'A{row}:J{row}')
         put(ws, f'A{row}', description, fnt=font(9, italic=True, color='595959'),
             align=Alignment(vertical='center', wrap_text=True, indent=1))

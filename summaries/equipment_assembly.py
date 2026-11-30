@@ -68,8 +68,6 @@ def clean_values(values, *, required=False, percent_rate=False):
             raise EquipmentAssemblyError('Монтаж/демонтаж: укажите порядок и базу начисления дополнительной стоимости.')
     else:
         rate, cost, basis = None, None, ''
-    if status == 'not_applicable' and not any(c.isalnum() for c in terms):
-        raise EquipmentAssemblyError('Монтаж/демонтаж: для «Не применимо» обязательно укажите причину в ограничениях и условиях.')
     return dict(zip(FIELDS, (status, rate, cost, basis, terms)))
 
 
