@@ -177,7 +177,7 @@ def summary(alias, op, qs, args, after, fixture):
         # Hash only the bounded observation available to this read role. A change
         # outside the allowlisted projection cannot establish handoff equality.
         observed_offers, overflow = offer_page(offers, responses, codes, 100, None, fixture.get("currency"))
-        warnings = ["OFFER_PAGE_INCOMPLETE"] if overflow is not None else []
+        warnings = ["SOURCE_EVIDENCE_INCOMPLETE"] if overflow is not None else []
         observation = fingerprint([
             {key: wire_value(value) for key, value in s.items()},
             observed_offers,
