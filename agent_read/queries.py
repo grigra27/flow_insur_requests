@@ -75,7 +75,7 @@ def request_row(r, fixture):
         summary_ref=ref("zs:summary", r["summary__pk"]) if r["summary__pk"] else None,
         status=r["status"],
         created_date=day(r["created_at"]),
-        insurance_type=TYPES.get(r["insurance_type"], "unknown"),
+        insurance_type=fixture.get("request_types", TYPES).get(r["insurance_type"], "unknown"),
         required_years=required_years(r["pk"], fixture),
         deal_status=r["deal_status"] or None,
         **{k: r[k] for k in ("item_no", "item_count", "source_object_count")},
@@ -177,7 +177,7 @@ def summary(alias, op, qs, args, after, fixture):
         # Hash only the bounded observation available to this read role. A change
         # outside the allowlisted projection cannot establish handoff equality.
         observed_offers, overflow = offer_page(offers, responses, codes, 100, None, fixture.get("currency"))
-        require(overflow is None, "unavailable")
+        warnings = ["OFFER_PAGE_INCOMPLETE"] if overflow is not None else []
         observation = fingerprint([
             {key: wire_value(value) for key, value in s.items()},
             observed_offers,
@@ -205,7 +205,7 @@ def summary(alias, op, qs, args, after, fixture):
                 handoff_revision=None,
                 observation_revision=observation,
             ),
-            warnings=[] if fixture["assembly_handoff_verified"] else ["CONTRACT_UNVERIFIED"],
+            warnings=warnings + ([] if fixture["assembly_handoff_verified"] else ["CONTRACT_UNVERIFIED"]),
         )
     statuses = SummaryCompanyStatus.objects.using(alias).filter(summary__in=scoped)
     records = list(
