@@ -202,7 +202,7 @@ def summary(alias, op, qs, args, after, fixture):
                 )
                 .filter(Q(first_values__gt=1) | Q(second_values__gt=1))
                 .exists(),
-                revision=None,
+                handoff_revision=None,
                 observation_revision=observation,
             ),
             warnings=[] if fixture["assembly_handoff_verified"] else ["CONTRACT_UNVERIFIED"],
