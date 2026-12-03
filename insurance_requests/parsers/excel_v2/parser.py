@@ -1518,11 +1518,16 @@ class ExcelRequestParserV2:
         # parser_v2_identical_object_multiplicity.md).
         index_by_row_text: Dict[str, int] = {}
 
+        sheet_end = max(rows, default=0) + 1
+        next_unscanned_row = 0
         for start_row in start_rows[:3]:
+            # A heading within the same table must not count its rows again.
+            if start_row < next_unscanned_row:
+                continue
             blank_rows = 0
             current_category: Optional[str] = None
             current_category_source = ""
-            for row_number in range(start_row, start_row + 35):
+            for row_number in range(start_row, sheet_end):
                 row_cells = rows.get(row_number, [])
                 row_text = self._row_text(row_cells)
                 row_norm = normalize_text(row_text)
@@ -1534,6 +1539,7 @@ class ExcelRequestParserV2:
                 blank_rows = 0
                 if row_number != start_row and self._is_object_stop_row(row_norm):
                     break
+                next_unscanned_row = row_number + 1
                 category = self._object_section_category(row_norm)
                 if category:
                     current_category = category

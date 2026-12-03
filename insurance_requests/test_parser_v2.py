@@ -282,6 +282,38 @@ class ObjectRowPayloadIntegrationTests(TestCase):
         self.assertEqual(obj['acquisition_cost_value'], '1490000')
         self.assertEqual(obj['acquisition_cost_currency'], 'RUB')
 
+    def test_long_object_table_reads_all_vehicles_once_and_stops_at_next_section(self):
+        wb = self._build_minimal_workbook_with_object_row()
+        sheet = wb.active
+        for column in ('C', 'J', 'K', 'L', 'M', 'N'):
+            sheet[f'{column}43'] = None
+            sheet[f'{column}63'] = sheet[f'{column}41'].value
+        sheet['B42'] = 'Транспортные средства категории B'
+        sheet['B44'] = 'Транспортные средства категории C'
+        sheet['B46'] = 'Транспортные средства категории D'
+        sheet['B48'] = 'Специальная техника'
+
+        vehicle_rows = [*range(49, 63), *range(64, 80)]
+        for number, row in enumerate(vehicle_rows, start=1):
+            sheet[f'B{row}'] = number
+            sheet[f'C{row}'] = 'б/у Gazelle NEXT'
+            sheet[f'J{row}'] = 2024
+            sheet[f'K{row}'] = 'б/у'
+            sheet[f'M{row}'] = 2500000 if number <= 27 else 2600000
+            sheet[f'N{row}'] = 'руб'
+        sheet['B81'] = 'Противоугонные системы и оборудование'
+        sheet['F82'] = 'Название установленного оборудования'
+
+        payload = self._parse_workbook(wb).data['parser_v2_payload']
+        objects = payload['insured_objects']
+        self.assertEqual(payload['object_grouping']['raw_object_count'], 30)
+        self.assertEqual([obj['source_object_count'] for obj in objects], [27, 3])
+        self.assertEqual([obj['vehicle_category'] for obj in objects], ['special_equipment'] * 2)
+        self.assertEqual(
+            [source for obj in objects for source in obj['duplicate_sources']],
+            [f'B{row}:N{row}' for row in vehicle_rows],
+        )
+
     def test_object_payload_normalises_alternative_currency_synonyms(self):
         wb = self._build_minimal_workbook_with_object_row()
         wb.active['N43'] = 'USD'
