@@ -11,7 +11,7 @@ from summaries.models import (
 from summaries.response_sections import _equipment_assembly_needed
 
 from flow_mcp.backend import first, money, page, wire_value
-from flow_mcp.contract import MOSCOW, metric, pk, ref, reply, require
+from flow_mcp.contract import MOSCOW, fingerprint, metric, pk, ref, reply, require
 
 from .projection import AssemblyPresence
 
@@ -174,13 +174,14 @@ def summary(alias, op, qs, args, after, fixture):
     offers = all_offers.filter(company_name__in=codes, insurance_year__range=(1, 10))
     responses = InsurerResponse.objects.using(alias).filter(summary__in=scoped, company_name__in=codes)
     if op == "read_summary_link_context":
-        attestation = fixture["revisions"].get(str(sid), {})
-        # Synthetic snapshot version is supplied by the seed, never compute a handoff with PII.
-        revision = (
-            attestation.get("value")
-            if attestation.get("updated_at") == wire_value(s["updated_at"])
-            else None
-        )
+        # Hash only the bounded observation available to this read role. A change
+        # outside the allowlisted projection cannot establish handoff equality.
+        observed_offers, overflow = offer_page(offers, responses, codes, 100, None, fixture.get("currency"))
+        require(overflow is None, "unavailable")
+        observation = fingerprint([
+            {key: wire_value(value) for key, value in s.items()},
+            observed_offers,
+        ])
         return reply(
             dict(
                 total=s["request__source_object_count"],
@@ -201,7 +202,8 @@ def summary(alias, op, qs, args, after, fixture):
                 )
                 .filter(Q(first_values__gt=1) | Q(second_values__gt=1))
                 .exists(),
-                revision=revision,
+                revision=None,
+                observation_revision=observation,
             ),
             warnings=[] if fixture["assembly_handoff_verified"] else ["CONTRACT_UNVERIFIED"],
         )
