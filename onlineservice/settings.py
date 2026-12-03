@@ -465,3 +465,8 @@ FLOW_POLIS_BASE_URL = config('FLOW_POLIS_BASE_URL', default='https://polis.insfl
 FLOW_HANDOFF_GROUP = config('FLOW_HANDOFF_GROUP', default='')
 
 FLOW_SEIZED_LINK_ENABLED = config('FLOW_SEIZED_LINK_ENABLED', default=False, cast=bool)
+
+# Enabled only by the isolated synthetic adapter settings.
+AGENT_READ_ENABLED = False
+AGENT_READ_MODE = "fixture"
+AGENT_READ_DB_ALIAS = "agent_read"
