@@ -91,3 +91,7 @@ handler404 = custom_404_handler
 # Для разработки — публичная статика; документы всегда через protected_media.
 if settings.DEBUG:
     urlpatterns += static(settings.STATIC_URL, document_root=settings.STATIC_ROOT)
+
+# The private adapter is mounted only in an explicitly configured fixture process.
+if getattr(settings, "AGENT_READ_ENABLED", False):
+    urlpatterns += [path("internal/agent/v1/", include("agent_read.urls"))]
