@@ -47,3 +47,5 @@ summaries.test_employee_timeline
 
 summaries.test_policy_handoff
 summaries.test_policy_search
+
+scripts.test_timeweb_release_images

@@ -91,11 +91,15 @@ jobs:
 
     # 4️⃣ Сборка и пуш образа с кэшем (отдельный тег для Timeweb)
     - name: Build and push Docker image
+      id: build
       uses: docker/build-push-action@v7
       with:
         context: .
         push: true
-        tags: ${{ env.DOCKER_IMAGE }}
+        tags: |
+          ${{ env.DOCKER_IMAGE }}
+          ghcr.io/${{ github.repository }}:sha-${{ github.sha }}
+        labels: io.insflow.timeweb.application=${{ github.repository }}
         build-args: |
           APP_BUILD_SHA=${{ github.sha }}
         cache-from: type=gha
@@ -258,7 +262,7 @@ jobs:
           
           echo "➡️ Проверяем, есть ли обновления в репозитории..."
           git fetch origin main
-          git reset --hard origin/main
+          git reset --hard ${{ github.sha }}
           
           echo "➡️ Обновляем .env (server.env и registry.env загружены шагом Upload server env files)..."
           mv server.env .env
@@ -279,7 +283,12 @@ jobs:
           rm -f registry.env
           
           echo "➡️ Загружаем новый Docker-образ..."
-          docker pull ${{ env.DOCKER_IMAGE }}
+          available_before_pull=$(df -B1 --output=avail / | tail -1)
+          echo "Available bytes before pull: $available_before_pull"
+          python3 scripts/timeweb_release_images.py prepare "ghcr.io/${{ github.repository }}"
+          release_ref="ghcr.io/${{ github.repository }}@${{ steps.build.outputs.digest }}"
+          docker pull "$release_ref"
+          docker tag "$release_ref" "${{ env.DOCKER_IMAGE }}"
           
           echo "➡️ Предварительно загружаем базовые образы..."
           docker pull postgres:15 || echo "⚠️ Не удалось загрузить postgres:15"
@@ -606,13 +615,11 @@ jobs:
             done
           fi
           
-          echo "➡️ Чистим неиспользуемые образы..."
-          docker image prune -f
-          
           echo "➡️ Создаем отчет о развертывании..."
           cat > deployment_report.txt << EOF
           ===== TIMEWEB DEPLOYMENT REPORT =====
           Deployment Time: $(date)
+          Available bytes before pull: $available_before_pull
           Git Commit: ${{ github.sha }}
           Docker Image: ${{ env.DOCKER_IMAGE }}
           
@@ -730,3 +737,18 @@ jobs:
           else
             echo "✅ Deployment completed successfully"
           fi
+
+    - name: Verify live web and rotate application rollback images
+      uses: appleboy/ssh-action@v1.0.0
+      with:
+        host: ${{ secrets.TIMEWEB_HOST }}
+        username: ${{ secrets.TIMEWEB_USERNAME }}
+        key: ${{ secrets.TIMEWEB_SSH_KEY }}
+        port: ${{ secrets.TIMEWEB_PORT }}
+        script: |
+          set -e
+          cd ${{ env.PROJECT_PATH }}
+          python3 scripts/timeweb_release_images.py finish "ghcr.io/${{ github.repository }}" \
+            --digest "${{ steps.build.outputs.digest }}" --revision "${{ github.sha }}"
+          available_after_rotation=$(df -B1 --output=avail / | tail -1)
+          echo "Available bytes after rotation: $available_after_rotation" | tee -a deployment_report.txt
