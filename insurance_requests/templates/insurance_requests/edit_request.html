@@ -29,6 +29,34 @@
         <div class="col-lg-9">
             {% include "insurance_requests/includes/_rf_sections_head.html" %}
 
+            <div class="card rf-card" id="risk-request-controls">
+                <div class="card-header"><h6 class="mb-0">Дополнительные условия запроса страховщикам</h6></div>
+                <div class="card-body">
+                    <div class="rf-risk-grid">
+                        <div class="rf-risk-control">
+                            <label class="rf-label" for="{{ form.rnpk_request_mode.id_for_label }}">{{ risk_states.rnpk.title }}</label>
+                            {{ form.rnpk_request_mode }}
+                            {{ form.rnpk_request_mode.errors }}
+                            <div class="rf-risk-result" id="risk-result-rnpk">
+                                <b>{{ risk_states.rnpk.result }}</b>
+                                <span>{{ risk_states.rnpk.reason }}</span>
+                            </div>
+                        </div>
+                        <div class="rf-risk-control">
+                            <label class="rf-label" for="{{ form.osvr_request_mode.id_for_label }}">{{ risk_states.osvr.title }}</label>
+                            {{ form.osvr_request_mode }}
+                            {{ form.osvr_request_mode.errors }}
+                            <div class="rf-risk-result" id="risk-result-osvr">
+                                <b>{{ risk_states.osvr.result }}</b>
+                                <span>{{ risk_states.osvr.reason }}</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="rf-help mt-2">Настройки определяют только запрос информации страховщику и сохраняются отдельно для каждого объекта партии.</div>
+                </div>
+            </div>
+            {{ risk_auto_matrix|json_script:"risk-auto-matrix" }}
+
             <!-- Объект страхования -->
             <div class="card rf-card">
                 <div class="card-header"><h6 class="mb-0">Объект страхования</h6></div>
@@ -92,6 +120,12 @@
 .rf-legacy { margin-top: 1rem; padding-top: 0.8rem; border-top: 1px solid var(--rf-line); }
 .rf-legacy summary { font-size: 0.8rem; font-weight: 600; color: var(--rf-muted); cursor: pointer; }
 .rf-field--changed .form-control, .rf-field--changed .form-select { border-color: var(--app-primary); background-color: #f4fbfa; }
+.rf-risk-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+.rf-risk-control { min-width: 0; }
+.rf-risk-result { display: grid; gap: 0.15rem; margin-top: 0.45rem; font-size: 0.8rem; }
+.rf-risk-result b { color: var(--rf-text, #243b3b); }
+.rf-risk-result span { color: var(--rf-muted); }
+@media (max-width: 767.98px) { .rf-risk-grid { grid-template-columns: 1fr; } }
 </style>
 {% endblock %}
 
@@ -101,6 +135,7 @@
         const form = document.getElementById('rf-form');
         const notesInput = document.getElementById('{{ form.notes.id_for_label }}');
         const insuranceTypeSelect = document.getElementById('{{ form.insurance_type.id_for_label }}');
+        const branchSelect = document.getElementById('{{ form.branch.id_for_label }}');
         const cascoFields = document.getElementById('casco-additional-fields');
         const propertyFields = document.getElementById('property-additional-fields');
 
@@ -132,6 +167,33 @@
         if (insuranceTypeSelect) {
             insuranceTypeSelect.addEventListener('change', toggleAdditionalFields);
         }
+
+        const matrixElement = document.getElementById('risk-auto-matrix');
+        const riskAutoMatrix = matrixElement ? JSON.parse(matrixElement.textContent) : {};
+        function updateRiskPreviews() {
+            if (!insuranceTypeSelect || !branchSelect) return;
+            const automatic = riskAutoMatrix[`${insuranceTypeSelect.value}|${branchSelect.value}`] || {};
+            document.querySelectorAll('[data-risk-mode]').forEach(function (select) {
+                const key = select.dataset.riskMode;
+                const state = automatic[key];
+                const result = document.getElementById(`risk-result-${key}`);
+                if (!state || !result) return;
+                const required = select.value === 'required' || (select.value === 'auto' && state.required);
+                const reason = select.value === 'required'
+                    ? 'Запрашивается по решению сотрудника'
+                    : select.value === 'disabled'
+                        ? 'Отключено по решению сотрудника'
+                        : state.reason;
+                result.querySelector('b').textContent = required ? 'Будет запрошено' : 'Не будет запрошено';
+                result.querySelector('span').textContent = reason;
+            });
+        }
+        document.querySelectorAll('[data-risk-mode]').forEach(function (select) {
+            select.addEventListener('change', updateRiskPreviews);
+        });
+        if (insuranceTypeSelect) insuranceTypeSelect.addEventListener('change', updateRiskPreviews);
+        if (branchSelect) branchSelect.addEventListener('change', updateRiskPreviews);
+        updateRiskPreviews();
 
         // Счётчик изменённых полей в нижней панели
         const changedCounter = document.getElementById('rf-changed');

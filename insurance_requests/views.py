@@ -57,6 +57,7 @@ from .seized import DFA_SUFFIX as SEIZED_DFA_SUFFIX
 from .seized import apply_seized_preset, is_seized_filename
 from .seized import preset_for_form as seized_preset_for_form
 from core.templates import EmailTemplateGenerator
+from summaries.response_sections import requested_risks, risk_request_states
 
 
 logger = logging.getLogger(__name__)
@@ -1018,6 +1019,8 @@ def request_detail(request, pk):
         'batch_prev': batch_prev,
         'batch_next': batch_next,
         'batch_total': batch_total,
+        'risk_states': risk_request_states(insurance_request),
+        'email_update_required': bool(insurance_request.additional_data.get('email_update_required')),
     })
 
 
@@ -1266,15 +1269,46 @@ def export_request_application(request, pk):
     return response
 
 
+def _risk_form_context(insurance_request):
+    """Предпросмотр режимов считается серверным реестром для всех доступных сочетаний формы."""
+    matrix = {}
+    for insurance_type, _label in InsuranceRequest.INSURANCE_TYPE_CHOICES:
+        for branch, _branch_label in InsuranceRequestForm.BRANCH_CHOICES:
+            data = {
+                'insurance_type': insurance_type,
+                'branch': branch,
+                'created_at': insurance_request.created_at,
+                'rnpk_request_mode': 'auto',
+                'osvr_request_mode': 'auto',
+            }
+            matrix[f'{insurance_type}|{branch}'] = risk_request_states(data)
+    return {
+        'risk_states': risk_request_states(insurance_request),
+        'risk_auto_matrix': matrix,
+    }
+
+
 @user_required
 def edit_request(request, pk):
     """Редактирование заявки с улучшенной предзаполнением формы"""
     insurance_request = get_object_or_404(InsuranceRequest, pk=pk)
     
     if request.method == 'POST':
+        previous_risks = requested_risks(insurance_request)
         form = InsuranceRequestForm(request.POST, instance=insurance_request)
         if form.is_valid():
             updated_request = form.save()
+            risks_changed = previous_risks != requested_risks(updated_request)
+            if _sync_email_risk_warning(updated_request, previous_risks) and risks_changed:
+                messages.warning(
+                    request,
+                    'Изменились условия запроса страховщикам. Проверьте текст письма и скачайте актуальный шаблон ответа.',
+                )
+                if updated_request.status == 'emails_sent':
+                    messages.warning(
+                        request,
+                        'По заявке ранее были отправлены запросы страховщикам. При изменении условий необходимо направить актуализированный запрос и новый шаблон ответа.',
+                    )
             
             # Получаем информацию о формате для логирования
             format_info = ""
@@ -1321,8 +1355,61 @@ def edit_request(request, pk):
     
     return render(request, 'insurance_requests/edit_request.html', {
         'form': form,
-        'request': insurance_request
+        'request': insurance_request,
+        **_risk_form_context(insurance_request),
     })
+
+
+def _stored_email_risks(additional_data):
+    snapshot = (additional_data or {}).get('email_requested_risks')
+    if not isinstance(snapshot, dict) or not {'rnpk', 'osvr'} <= set(snapshot):
+        return None
+    return {key: bool(snapshot[key]) for key in ('rnpk', 'osvr')}
+
+
+def _sync_email_risk_warning(insurance_request, previous_risks):
+    """Письмо устарело, если запрошенные риски отличаются от снимка, с которым оно сформировано.
+
+    Без снимка отличить стандартный текст от ручной правки нельзя: предупреждение ставится при
+    изменении фактического набора и остаётся, пока сотрудник явно не актуализирует письмо.
+    Возврат к снимку снимает предупреждение и не переписывает текст.
+    """
+    if not insurance_request.email_body:
+        return False
+    current = requested_risks(insurance_request)
+    additional_data = dict(insurance_request.additional_data or {})
+    snapshot = _stored_email_risks(additional_data)
+    if snapshot is None:
+        stale = bool(additional_data.get('email_update_required')) or previous_risks != current
+    else:
+        stale = snapshot != current
+    stored = bool(additional_data.get('email_update_required'))
+    if stale != stored:
+        if stale:
+            additional_data['email_update_required'] = True
+        else:
+            additional_data.pop('email_update_required', None)
+        insurance_request.additional_data = additional_data
+        insurance_request.save(update_fields=['additional_data', 'updated_at'])
+    return stale
+
+
+def _mark_email_risks_current(insurance_request):
+    additional_data = dict(insurance_request.additional_data or {})
+    additional_data['email_requested_risks'] = requested_risks(insurance_request)
+    additional_data.pop('email_update_required', None)
+    insurance_request.additional_data = additional_data
+
+
+def _generate_email_content(insurance_request, user):
+    template_generator = EmailTemplateGenerator()
+    request_data = insurance_request.to_dict()
+    from summaries.services.insurer_response import v2_visible
+    request_data['response_template_v2'] = v2_visible(user)
+    return (
+        template_generator.generate_subject(request_data),
+        template_generator.generate_email_body(request_data),
+    )
 
 
 @user_required
@@ -1330,20 +1417,18 @@ def generate_email(request, pk):
     """Генерация письма для заявки"""
     insurance_request = get_object_or_404(InsuranceRequest, pk=pk)
     
+    if (insurance_request.email_subject or insurance_request.email_body) and request.method != 'POST':
+        return render(request, 'insurance_requests/generate_email_confirm.html', {
+            'request': insurance_request,
+        })
+
     try:
-        # Генерируем письмо
-        template_generator = EmailTemplateGenerator()
-        request_data = insurance_request.to_dict()
-        from summaries.services.insurer_response import v2_visible
-        request_data['response_template_v2'] = v2_visible(request.user)
-        
-        email_subject = template_generator.generate_subject(request_data)
-        email_body = template_generator.generate_email_body(request_data)
-        
-        # Сохраняем сгенерированное письмо
+        email_subject, email_body = _generate_email_content(insurance_request, request.user)
         insurance_request.email_subject = email_subject
         insurance_request.email_body = email_body
-        insurance_request.status = 'email_generated'
+        _mark_email_risks_current(insurance_request)
+        if insurance_request.status == 'uploaded':
+            insurance_request.status = 'email_generated'
         insurance_request.save()
         
         # Получаем информацию о формате из additional_data для логирования
@@ -1393,6 +1478,7 @@ def preview_email(request, pk):
             # Обновляем данные письма
             insurance_request.email_subject = form.cleaned_data['email_subject']
             insurance_request.email_body = form.cleaned_data['email_body']
+            _mark_email_risks_current(insurance_request)
             insurance_request.save()
             
             # Сохраняем изменения и возвращаемся к заявке
@@ -1401,13 +1487,10 @@ def preview_email(request, pk):
     else:
         # Если письмо еще не сгенерировано, генерируем его
         if not insurance_request.email_body:
-            template_generator = EmailTemplateGenerator()
-            request_data = insurance_request.to_dict()
-            from summaries.services.insurer_response import v2_visible
-            request_data['response_template_v2'] = v2_visible(request.user)
-            
-            insurance_request.email_subject = template_generator.generate_subject(request_data)
-            insurance_request.email_body = template_generator.generate_email_body(request_data)
+            email_subject, email_body = _generate_email_content(insurance_request, request.user)
+            insurance_request.email_subject = email_subject
+            insurance_request.email_body = email_body
+            _mark_email_risks_current(insurance_request)
             insurance_request.save()
         
         form = EmailPreviewForm(initial={
@@ -1417,7 +1500,8 @@ def preview_email(request, pk):
     
     return render(request, 'insurance_requests/preview_email.html', {
         'form': form,
-        'request': insurance_request
+        'request': insurance_request,
+        'email_update_required': bool((insurance_request.additional_data or {}).get('email_update_required')),
     })
 
 

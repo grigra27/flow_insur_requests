@@ -1,0 +1,30 @@
+{% extends 'base.html' %}
+
+{% block title %}Актуализация письма - {{ block.super }}{% endblock %}
+
+{% block content %}
+<div class="container py-4">
+    <div class="row justify-content-center">
+        <div class="col-lg-7">
+            <div class="card">
+                <div class="card-header"><h5 class="mb-0">Актуализировать стандартное письмо?</h5></div>
+                <div class="card-body">
+                    <p>Для заявки <b>{{ request.get_display_name }}</b> будет сформирован новый текст с учётом текущих условий запроса РНПК и ОСВР.</p>
+                    <div class="alert alert-warning">
+                        <i class="bi bi-exclamation-triangle"></i>
+                        Текущие тема и текст письма, включая ручные правки, будут заменены. Скачайте актуальный шаблон ответа после актуализации.
+                    </div>
+                    {% if request.status == 'emails_sent' %}
+                    <div class="alert alert-danger">По заявке ранее были отправлены запросы страховщикам. При изменении условий необходимо направить актуализированный запрос и новый шаблон ответа. Статус заявки не изменится.</div>
+                    {% endif %}
+                    <form method="post" class="d-flex gap-2 justify-content-end">
+                        {% csrf_token %}
+                        <a href="{% url 'insurance_requests:request_detail' request.pk %}" class="btn btn-outline-secondary">Отмена</a>
+                        <button type="submit" class="btn btn-primary"><i class="bi bi-arrow-repeat"></i> Заменить на актуальное письмо</button>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

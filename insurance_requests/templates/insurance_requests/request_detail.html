@@ -231,6 +231,18 @@
                             <i class="bi {% if request.has_construction_work %}bi-check-lg{% else %}bi-x-lg{% endif %} me-1"></i>СМР
                         </span>
                     </div>
+                    <div class="rq-risk-requests">
+                        <div class="rq-label">Дополнительные условия запроса страховщикам</div>
+                        {% for state in risk_states.values %}
+                        <div class="rq-risk-request">
+                            <div>
+                                <b>{{ state.title }}</b>
+                                <span class="badge {% if state.required %}bg-success{% else %}bg-secondary{% endif %}">{{ state.result }}</span>
+                            </div>
+                            <small>{{ state.reason }} · Режим: {% if state.mode == 'auto' %}автоматически{% elif state.mode == 'required' %}запросить{% else %}не запрашивать{% endif %}</small>
+                        </div>
+                        {% endfor %}
+                    </div>
                 </div>
 
                 {% if request.insurance_type == 'КАСКО' or request.insurance_type == 'страхование спецтехники' or request.pts_psm or request.key_completeness or request.telematics_complex or request.has_autostart or request.has_casco_ce %}
@@ -293,14 +305,22 @@
                     {% if request.email_body %}
                     <button type="button" class="btn btn-outline-secondary btn-sm js-copy" data-copy-source="rq-email-body" title="Скопировать текст письма в буфер обмена"><i class="bi bi-clipboard"></i> <span>Копировать текст</span></button>
                     {% endif %}
-                    {% if request.status == 'email_generated' %}
-                    <a href="{% url 'insurance_requests:preview_email' request.pk %}" class="btn btn-primary btn-sm"><i class="bi bi-envelope"></i> Изменить</a>
+                    {% if email_update_required %}
+                    <a href="{% url 'insurance_requests:generate_email' request.pk %}" class="btn btn-warning btn-sm"><i class="bi bi-arrow-repeat"></i> Актуализировать</a>
                     {% endif %}
+                    <a href="{% url 'insurance_requests:preview_email' request.pk %}" class="btn btn-primary btn-sm"><i class="bi bi-envelope"></i> Изменить</a>
+
                     {% if request.status == 'uploaded' %}
                     <a href="{% url 'insurance_requests:generate_email' request.pk %}" class="btn btn-success btn-sm"><i class="bi bi-magic"></i> Сгенерировать</a>
                     {% endif %}
                 </div>
             </div>
+            {% if email_update_required %}
+            <div class="alert alert-warning m-3 mb-0">
+                <b>Изменились условия запроса страховщикам.</b> Проверьте текст письма и скачайте актуальный шаблон ответа.
+                {% if request.status == 'emails_sent' %}<div class="mt-2">По заявке ранее были отправлены запросы страховщикам. При изменении условий необходимо направить актуализированный запрос и новый шаблон ответа.</div>{% endif %}
+            </div>
+            {% endif %}
             {# Точные тексты для кнопок «Копировать» — без HTML-экранирования, с переносами строк #}
             {% if request.email_subject %}{{ request.email_subject|json_script:"rq-email-subject" }}{% endif %}
             {% if request.email_body %}{{ request.email_body|json_script:"rq-email-body" }}{% endif %}
@@ -654,6 +674,10 @@ a.rq-tile__name:hover { color: #166534; }
 .rq-section__title { margin-bottom: 0.8rem; font-size: 0.72rem; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--app-primary); }
 .rq-object { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-bottom: 1rem; font-size: 1.12rem; font-weight: 700; color: var(--rq-ink); }
 .rq-flags { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 1rem; }
+.rq-risk-requests { display: grid; gap: 0.55rem; margin-top: 1rem; padding-top: 0.9rem; border-top: 1px solid var(--rq-line); }
+.rq-risk-request { display: grid; gap: 0.2rem; }
+.rq-risk-request > div { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; }
+.rq-risk-request small { color: var(--rq-muted); }
 .rq-route { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1.1rem; margin-top: 1rem; padding: 0.75rem 1rem; border-radius: 12px; background: var(--rq-soft); font-size: 0.9rem; color: var(--rq-ink); }
 .rq-route > .bi-truck { font-size: 1.2rem; color: var(--rq-muted-2); }
 .rq-route__arrow { color: var(--rq-muted-2); }

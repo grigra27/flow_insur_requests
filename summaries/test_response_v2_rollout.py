@@ -201,5 +201,5 @@ class ResponseTemplateV2FlagOffTests(TestCase):
             'insurance_type': 'страхование имущества', 'inn': '1', 'franchise_type': 'none',
             'has_installment': False, 'insurance_period': '1 год',
         })
-        self.assertIn('1. Будут ли включены в полис риски РНПК', body)
+        self.assertIn('Просим указать в ответном письме, будут ли прописаны в полисе риски РНПК.', body)
         self.assertIn('прилагаемую таблицу', body)

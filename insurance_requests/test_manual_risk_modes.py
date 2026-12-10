@@ -1,0 +1,180 @@
+import uuid
+
+from django.contrib.auth.models import Group, User
+from django.core.exceptions import ValidationError
+from django.test import TestCase
+from django.urls import reverse
+
+from .forms import InsuranceRequestForm
+from .models import InsuranceRequest, RequestFieldEdit
+
+
+class RiskRequestModeModelTests(TestCase):
+    def test_new_request_defaults_and_to_dict(self):
+        request = InsuranceRequest.objects.create(client_name='ООО Тест', inn='1234567890')
+        self.assertEqual(request.rnpk_request_mode, 'auto')
+        self.assertEqual(request.osvr_request_mode, 'auto')
+        data = request.to_dict()
+        self.assertEqual(data['rnpk_request_mode'], 'auto')
+        self.assertEqual(data['osvr_request_mode'], 'auto')
+        self.assertEqual(data['created_at'], request.created_at)
+
+    def test_invalid_mode_rejected_by_model_and_form(self):
+        request = InsuranceRequest(client_name='ООО Тест', inn='1234567890', rnpk_request_mode='unknown')
+        with self.assertRaises(ValidationError):
+            request.full_clean()
+        form = InsuranceRequestForm(data={'rnpk_request_mode': 'unknown'}, instance=request)
+        self.assertIn('rnpk_request_mode', form.errors)
+
+
+class RiskRequestModeViewTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = User.objects.create_user('risk-staff', password='p')
+        cls.user.groups.add(Group.objects.get_or_create(name='Пользователи')[0])
+        cls.request_obj = InsuranceRequest.objects.create(
+            client_name='ООО Тест', inn='1234567890', dfa_number='ДФА-1', branch='Москва',
+            insurance_type='КАСКО', insurance_period='1 год', created_by=cls.user,
+        )
+
+    def setUp(self):
+        self.client.force_login(self.user)
+
+    def _payload(self, **changes):
+        data = {
+            'client_name': self.request_obj.client_name,
+            'inn': self.request_obj.inn,
+            'insurance_type': self.request_obj.insurance_type,
+            'insurance_period': self.request_obj.insurance_period,
+            'object_description': self.request_obj.object_description,
+            'dfa_number': self.request_obj.dfa_number,
+            'branch': self.request_obj.branch,
+            'deal_status': self.request_obj.deal_status,
+            'franchise_type': self.request_obj.franchise_type,
+            'franchise_amounts': '',
+            'franchise_unit': self.request_obj.franchise_unit,
+            'source_object_count': self.request_obj.source_object_count,
+            'acquisition_cost_currency': self.request_obj.acquisition_cost_currency or '',
+            'rnpk_request_mode': self.request_obj.rnpk_request_mode,
+            'osvr_request_mode': self.request_obj.osvr_request_mode,
+        }
+        data.update(changes)
+        return data
+
+    def _edit(self, **changes):
+        response = self.client.post(
+            reverse('insurance_requests:edit_request', args=[self.request_obj.pk]),
+            self._payload(**changes), follow=True,
+        )
+        if response.context and response.context.get('form') is not None:
+            self.assertFalse(response.context['form'].errors, response.context['form'].errors)
+        return response
+
+    def test_form_and_card_show_effective_states(self):
+        response = self.client.get(reverse('insurance_requests:edit_request', args=[self.request_obj.pk]))
+        self.assertContains(response, 'data-risk-mode="rnpk"')
+        self.assertContains(response, 'data-risk-mode="osvr"')
+        self.assertContains(response, 'Не запрашивается автоматически: КАСКО')
+        self.assertContains(response, 'risk-auto-matrix')
+        self.assertIn('КАСКО|Москва', response.context['risk_auto_matrix'])
+        self.assertFalse(response.context['risk_auto_matrix']['КАСКО|Москва']['rnpk']['required'])
+
+        self._edit(rnpk_request_mode='required', osvr_request_mode='required')
+        self.request_obj.refresh_from_db()
+        self.assertEqual(self.request_obj.rnpk_request_mode, 'required')
+        self.assertEqual(self.request_obj.osvr_request_mode, 'required')
+        card = self.client.get(reverse('insurance_requests:request_detail', args=[self.request_obj.pk]))
+        self.assertContains(card, 'Запрашивается по решению сотрудника', count=2)
+        self.assertContains(card, 'Будет запрошено', count=2)
+
+    def test_audit_records_mode_but_parser_statistics_do_not(self):
+        from easyaudit.models import CRUDEvent
+
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self._edit(rnpk_request_mode='required')
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(RequestFieldEdit.objects.exists())
+        event = CRUDEvent.objects.filter(object_id=str(self.request_obj.pk), event_type=CRUDEvent.UPDATE).latest('datetime')
+        self.assertEqual(event.user, self.user)
+        self.assertIn('rnpk_request_mode', event.changed_fields)
+
+    def test_existing_email_is_not_rewritten_and_sent_status_is_kept(self):
+        self.request_obj.email_subject = 'Ручная тема'
+        self.request_obj.email_body = 'Ручной текст с индивидуальными условиями'
+        self.request_obj.status = 'emails_sent'
+        self.request_obj.save()
+
+        response = self._edit(rnpk_request_mode='required', osvr_request_mode='required')
+        self.request_obj.refresh_from_db()
+        self.assertEqual(self.request_obj.email_body, 'Ручной текст с индивидуальными условиями')
+        self.assertTrue(self.request_obj.additional_data['email_update_required'])
+        self.assertContains(response, 'Изменились условия запроса страховщикам')
+        self.assertContains(response, 'ранее были отправлены запросы страховщикам')
+
+        card = self.client.get(reverse('insurance_requests:request_detail', args=[self.request_obj.pk]))
+        self.assertContains(card, 'Актуализировать')
+        confirm = self.client.get(reverse('insurance_requests:generate_email', args=[self.request_obj.pk]))
+        self.request_obj.refresh_from_db()
+        self.assertEqual(self.request_obj.email_body, 'Ручной текст с индивидуальными условиями')
+        self.assertContains(confirm, 'ручные правки, будут заменены')
+
+        self.client.post(reverse('insurance_requests:generate_email', args=[self.request_obj.pk]))
+        self.request_obj.refresh_from_db()
+        self.assertEqual(self.request_obj.status, 'emails_sent')
+        self.assertNotEqual(self.request_obj.email_body, 'Ручной текст с индивидуальными условиями')
+        self.assertNotIn('email_update_required', self.request_obj.additional_data)
+        self.assertEqual(self.request_obj.additional_data['email_requested_risks'], {'rnpk': True, 'osvr': True})
+
+    def test_equivalent_mode_change_does_not_require_email_update(self):
+        self.request_obj.email_body = 'Стандартное письмо'
+        self.request_obj.save()
+        self._edit(rnpk_request_mode='disabled', osvr_request_mode='disabled')
+        self.request_obj.refresh_from_db()
+        self.assertNotIn('email_update_required', self.request_obj.additional_data)
+
+    def test_return_to_generated_risks_clears_warning_without_rewriting_email(self):
+        self.client.get(reverse('insurance_requests:generate_email', args=[self.request_obj.pk]))
+        self.request_obj.refresh_from_db()
+        generated = self.request_obj.email_body
+        self.assertEqual(self.request_obj.additional_data['email_requested_risks'], {'rnpk': False, 'osvr': False})
+
+        self._edit(rnpk_request_mode='required')
+        self.request_obj.refresh_from_db()
+        self.assertTrue(self.request_obj.additional_data['email_update_required'])
+        self.assertEqual(self.request_obj.email_body, generated)
+
+        response = self._edit(rnpk_request_mode='auto')
+        self.request_obj.refresh_from_db()
+        self.assertNotIn('email_update_required', self.request_obj.additional_data)
+        self.assertEqual(self.request_obj.email_body, generated)
+        self.assertNotContains(response, 'Изменились условия запроса страховщикам')
+
+    def test_manual_email_save_resolves_persistent_warning(self):
+        self.request_obj.email_body = 'Старый текст'
+        self.request_obj.additional_data = {'email_update_required': True}
+        self.request_obj.save()
+        response = self.client.post(
+            reverse('insurance_requests:preview_email', args=[self.request_obj.pk]),
+            {'email_subject': 'Тема', 'email_body': 'Проверенный и дополненный текст'}, follow=True,
+        )
+        self.request_obj.refresh_from_db()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.request_obj.email_body, 'Проверенный и дополненный текст')
+        self.assertNotIn('email_update_required', self.request_obj.additional_data)
+        self.assertEqual(self.request_obj.additional_data['email_requested_risks'], {'rnpk': False, 'osvr': False})
+
+    def test_batch_siblings_keep_independent_modes(self):
+        batch_id = uuid.uuid4()
+        sibling = InsuranceRequest.objects.create(
+            client_name=self.request_obj.client_name, inn=self.request_obj.inn,
+            source_batch_id=batch_id, item_no=2, item_count=2,
+            insurance_type='КАСКО', branch='Москва',
+        )
+        self.request_obj.source_batch_id = batch_id
+        self.request_obj.item_no = 1
+        self.request_obj.item_count = 2
+        self.request_obj.rnpk_request_mode = 'required'
+        self.request_obj.save()
+        sibling.refresh_from_db()
+        self.assertEqual(sibling.rnpk_request_mode, 'auto')
+        self.assertEqual(sibling.osvr_request_mode, 'auto')

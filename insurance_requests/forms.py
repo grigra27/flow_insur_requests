@@ -675,6 +675,7 @@ class InsuranceRequestForm(forms.ModelForm):
             'has_installment', 'has_autostart', 'has_casco_ce', 'has_transportation',
             'transportation_departure', 'transportation_destination', 'transportation_days',
             'has_construction_work', 'manufacturing_year', 'response_deadline', 'notes',
+            'rnpk_request_mode', 'osvr_request_mode',
             # Структурированные поля объекта Parser V2
             'brand', 'model', 'condition', 'equipment_type', 'power_or_capacity',
             'acquisition_cost_value', 'acquisition_cost_currency', 'source_object_count',
@@ -786,6 +787,8 @@ class InsuranceRequestForm(forms.ModelForm):
                 'placeholder': 'Дней',
             }),
             'has_construction_work': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
+            'rnpk_request_mode': forms.Select(attrs={'class': 'form-control', 'data-risk-mode': 'rnpk'}),
+            'osvr_request_mode': forms.Select(attrs={'class': 'form-control', 'data-risk-mode': 'osvr'}),
             'response_deadline': DateTimeLocalWidget(),
             'legal_address': forms.Textarea(attrs={
                 'class': 'form-control',

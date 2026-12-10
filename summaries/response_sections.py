@@ -13,6 +13,8 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Callable, List, Optional, Tuple
 
+from collections.abc import Mapping
+
 CHOICE = 'choice'
 MONEY = 'money'
 RATE = 'rate'  # в БД — процентные пункты: 0.15 означает 0,15%; в Excel — обычный формат процентов
@@ -67,11 +69,31 @@ class ResponseSection:
     summary_column: str = ''  # подпись колонки в своде V2
     short_title: str = ''  # короткое название для карточки свода (по умолчанию — title)
     always: bool = False  # нужен в любом ответе (и в общем шаблоне — «обязательно», а не по условию)
+    mode_field: str = ''  # поле трёхпозиционного ручного режима заявки
+    condition_reason: Optional[Callable[[object], str]] = None
+
+    def is_automatically_required(self, request) -> bool:
+        return bool(request is not None and self.condition(request))
 
     def is_required(self, request) -> bool:
         if self.always:
             return True
-        return bool(request is not None and self.condition(request))
+        if request is None:
+            return False
+        mode = _request_value(request, self.mode_field) if self.mode_field else None
+        if mode == 'required':
+            return True
+        if mode == 'disabled':
+            return False
+        return self.is_automatically_required(request)
+
+
+def _request_value(request, name, default=None):
+    if not name or request is None:
+        return default
+    if isinstance(request, Mapping):
+        return request.get(name, default)
+    return getattr(request, name, default)
 
 
 # Осмотр — во всех ответах (решение владельца 2026-10-07): отвечает страховщик, правило «б/у → осмотр»
@@ -140,11 +162,22 @@ RNPK_CHOICES = (
 )
 RNPK_TYPES = ('страхование спецтехники', 'страхование имущества')
 
+
+def _rnpk_needed(request) -> bool:
+    return _request_value(request, 'insurance_type') in RNPK_TYPES
+
+
+def _rnpk_reason(request) -> str:
+    insurance_type = _request_value(request, 'insurance_type', '') or 'не указан'
+    prefix = 'Запрашивается' if _rnpk_needed(request) else 'Не запрашивается'
+    return f'{prefix} автоматически: {insurance_type}'
+
+
 RNPK = ResponseSection(
     key='rnpk',
     title='Риски РНПК',
-    condition=lambda request: getattr(request, 'insurance_type', None) in RNPK_TYPES,
-    condition_text='Заполняется, если вид страхования — спецтехника или имущество',
+    condition=_rnpk_needed,
+    condition_text='Заполняется для спецтехники и имущества или по решению сотрудника',
     fields=(
         SectionField('rnpk_status', 'Риски РНПК', CHOICE, choices=RNPK_CHOICES, aliases=(
             ('риски рнпк будут прописаны в полисе', RNPK_INCLUDED), ('будут прописаны', RNPK_INCLUDED),
@@ -158,6 +191,8 @@ RNPK = ResponseSection(
     ),
     summary_column='Риски РНПК',
     short_title='Риски РНПК',
+    mode_field='rnpk_request_mode',
+    condition_reason=_rnpk_reason,
 )
 
 # Доп. риски КАСКО C/E (решение владельца 2026-10-14): письмо просит расширенные риски, но ≈ 95% ответов
@@ -320,17 +355,27 @@ OSVR_SINCE = date(2026, 10, 16)
 
 
 def _osvr_needed(request) -> bool:
-    if (getattr(request, 'branch', '') or '').strip() != OSVR_BRANCH:
+    if (_request_value(request, 'branch', '') or '').strip() != OSVR_BRANCH:
         return False
-    created = getattr(request, 'created_at', None)
+    created = _request_value(request, 'created_at')
     return created is None or created.date() >= OSVR_SINCE
+
+
+def _osvr_reason(request) -> str:
+    branch = (_request_value(request, 'branch', '') or '').strip()
+    if branch != OSVR_BRANCH:
+        return f'Не запрашивается автоматически: филиал {branch or "не указан"}'
+    created = _request_value(request, 'created_at')
+    if created is not None and created.date() < OSVR_SINCE:
+        return f'Не запрашивается автоматически: заявка создана до {OSVR_SINCE:%d.%m.%Y}'
+    return 'Запрашивается автоматически: Краснодарский филиал'
 
 
 OSVR = ResponseSection(
     key='osvr',
     title='Риски ОСВР',
     condition=_osvr_needed,
-    condition_text='Заполняется по запросам филиала «Краснодар»',
+    condition_text='Заполняется для новых запросов филиала «Краснодар» или по решению сотрудника',
     fields=(
         SectionField('osvr_status', 'ОСВР', CHOICE, choices=OSVR_CHOICES,
                      hint='ОСВР отдельным вариантом — дайте его во втором варианте.',
@@ -345,6 +390,8 @@ OSVR = ResponseSection(
     ),
     summary_column='ОСВР',
     short_title='ОСВР',
+    mode_field='osvr_request_mode',
+    condition_reason=_osvr_reason,
 )
 
 # Порядок — порядок блоков в шаблоне, колонок в своде V2 и строк на карточке свода
@@ -354,6 +401,34 @@ SECTIONS: Tuple[ResponseSection, ...] = (INSPECTION, RNPK, OSVR, CE_RISKS, TRANS
 def required_sections(request) -> List[ResponseSection]:
     """Блоки, обязательные для ответа по этой заявке."""
     return [section for section in SECTIONS if section.is_required(request)]
+
+
+def requested_risks(request) -> dict:
+    """Фактически запрашиваемые риски с ручным приоритетом — для писем и контроля изменений."""
+    return {section.key: section.is_required(request) for section in (RNPK, OSVR)}
+
+
+def risk_request_states(request) -> dict:
+    """Состояние переключателей для формы и карточки заявки."""
+    states = {}
+    for section in (RNPK, OSVR):
+        mode = _request_value(request, section.mode_field, 'auto') or 'auto'
+        required = section.is_required(request)
+        if mode == 'required':
+            reason = 'Запрашивается по решению сотрудника'
+        elif mode == 'disabled':
+            reason = 'Отключено по решению сотрудника'
+        else:
+            reason = section.condition_reason(request) if section.condition_reason else section.condition_text
+        states[section.key] = {
+            'title': section.title,
+            'mode': mode,
+            'required': required,
+            'automatic': section.is_automatically_required(request),
+            'result': 'Будет запрошено' if required else 'Не будет запрошено',
+            'reason': reason,
+        }
+    return states
 
 
 def shown_sections(request, responses=()) -> List[ResponseSection]:

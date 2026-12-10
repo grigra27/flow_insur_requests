@@ -14,6 +14,12 @@ from core.business_time import response_deadline
 from .object_catalog import OBJECT_CLASSES, classify_request
 
 
+class RiskRequestMode(models.TextChoices):
+    AUTO = 'auto', 'Автоматически'
+    REQUIRED = 'required', 'Запросить'
+    DISABLED = 'disabled', 'Не запрашивать'
+
+
 class InsuranceRequest(models.Model):
     """Модель страховой заявки"""
     
@@ -161,6 +167,21 @@ class InsuranceRequest(models.Model):
     )
     has_construction_work = models.BooleanField(default=False, verbose_name='Требуется СМР')
     response_deadline = models.DateTimeField(null=True, blank=True, verbose_name='Срок ответа')
+
+    rnpk_request_mode = models.CharField(
+        max_length=10,
+        choices=RiskRequestMode.choices,
+        default=RiskRequestMode.AUTO,
+        verbose_name='Риски РНПК',
+        help_text='Нужно ли запрашивать у страховщика информацию о рисках РНПК',
+    )
+    osvr_request_mode = models.CharField(
+        max_length=10,
+        choices=RiskRequestMode.choices,
+        default=RiskRequestMode.AUTO,
+        verbose_name='Риски ОСВР',
+        help_text='Нужно ли запрашивать у страховщика информацию о рисках ОСВР',
+    )
     
     # Сгенерированное письмо
     email_subject = models.CharField(max_length=255, blank=True, verbose_name='Тема письма')
@@ -957,6 +978,9 @@ class InsuranceRequest(models.Model):
             'transportation_destination': self.transportation_destination or '',
             'transportation_days': self.transportation_days,
             'has_construction_work': self.has_construction_work,
+            'rnpk_request_mode': self.rnpk_request_mode,
+            'osvr_request_mode': self.osvr_request_mode,
+            'created_at': self.created_at,
             'notes': self.notes,
             'response_deadline': moscow_deadline.strftime('%H:%M %d.%m.%Y') if moscow_deadline else None,
             # Дополнительные параметры КАСКО/спецтехника

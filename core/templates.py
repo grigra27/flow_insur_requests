@@ -29,20 +29,18 @@ class EmailTemplateGenerator:
         'неохраняемой стоянки должен быть включен в предложенный тариф. Также должны быть включены риск просадки '
         'грунта, провала дорог или мостов, обвала тоннелей и риск провала под лед, затопления специальной техники, '
         'дополнительного оборудования.\n Просим Вас указать застрахованные риски по предложенному Вами тарифу.\n \n '
-        'Просим указать, будут ли прописаны в полисе риски РНПК. \n \n '
     ),
     'страхование имущества': (
         'по страхованию имущества (“полный пакет рисков”). Просим в ответном письме с условиями страхования '
         'указать:\n'
-        '1. Будут ли включены в полис риски РНПК\n'
-        '2. Есть ли у вас ограничения по выплате страхового возмещения в той степени, в которой предоставление '
+        '1. Есть ли у вас ограничения по выплате страхового возмещения в той степени, в которой предоставление '
         'такого покрытия, возмещение такого убытка или предоставление такой компенсации подвергло бы Страховщика '
         'действиям любых санкций, запретов или ограничений установленных (резолюциями Организации Объединенных '
         'Наций; законами или правилами Европейского союза, Соединенного Королевства Великобритании или Соединенных '
         'Штатов Америки; законодательством РФ, указами Президента РФ и/или иными нормативными подзаконными актами '
         'РФ, принятыми в соответствии с резолюциями СБ ООН, указами Президента РФ и/или иными нормативными '
         'подзаконными актами РФ).\n'
-        '3. Просим указать наличие рисков\n'
+        '2. Просим указать наличие рисков\n'
         '   а) Бой стекол, с указанием включен ли он в данный тариф и данное предложение или требует дополнительной '
         'оплаты – укажите какой.\n'
         '   б) Риск повреждения животными с обязательным указанием, включен ли он в данный тариф и предложение или '
@@ -54,7 +52,7 @@ class EmailTemplateGenerator:
     DEFAULT_TEMPLATE = """Коллеги, добрый день!
 
 Высылаем заявку на расчет тарифов ${ins_type}${casco_type_ce}
-${franshiza_text}${installment_text}${avtozapusk_text}${transportation_text}${construction_work_text}${osvr_text}${equipment_assembly_text}
+${franshiza_text}${installment_text}${avtozapusk_text}${transportation_text}${construction_work_text}${rnpk_text}${osvr_text}${equipment_assembly_text}
 Необходимый период страхования: ${insurance_period_text}.
 ${lease_term_text}
 Просим указать в предложении территорию действия страхового покрытия и имеющиеся территориальные ограничения.
@@ -143,7 +141,16 @@ ${lease_term_text}
                     email_body = email_body.replace(marker, assembly + '\n' + marker, 1)
                 else:
                     email_body += '\n\n' + assembly
-            email_body = self._apply_response_template_v2(email_body)
+            for key, marker in (('rnpk_text', 'РНПК'), ('osvr_text', 'ОСВР')):
+                conditional = template_data[key]
+                if conditional and marker not in email_body:
+                    anchor = 'Заранее благодарим.'
+                    if anchor in email_body:
+                        email_body = email_body.replace(anchor, conditional + '\n' + anchor, 1)
+                    else:
+                        email_body += '\n\n' + conditional
+            email_body = self._apply_response_template_v2(
+                email_body, enabled=template_data['response_template_v2'])
             
             logger.info("Email body generated successfully")
             return email_body
@@ -152,11 +159,13 @@ ${lease_term_text}
             logger.error(f"Error generating email body: {str(e)}")
             raise
     
-    def _apply_response_template_v2(self, email_body: str) -> str:
+    def _apply_response_template_v2(self, email_body: str, enabled: bool = None) -> str:
         """При включённом шаблоне ответа V2 — ссылка на приложенный шаблон вместо просьб ответить письмом."""
         from django.conf import settings
 
-        if not getattr(settings, 'RESPONSE_TEMPLATE_V2_FOR_ALL', False):
+        if enabled is None:
+            enabled = getattr(settings, 'RESPONSE_TEMPLATE_V2_FOR_ALL', False)
+        if not enabled:
             return email_body
         for old, new in self.RESPONSE_TEMPLATE_V2_REPLACEMENTS:
             email_body = email_body.replace(old, new)
@@ -195,12 +204,17 @@ ${lease_term_text}
         insurance_period_text = self._format_insurance_period_text(data)
         
         # Базовые данные
+        from django.conf import settings
+
+        response_template_v2 = data.get(
+            'response_template_v2', getattr(settings, 'RESPONSE_TEMPLATE_V2_FOR_ALL', False))
         template_data = {
             'ins_type': insurance_description,
             'inn': data.get('inn', '[ИНН не указан]'),
             'insurance_period_text': insurance_period_text,
             'lease_term_text': self._format_lease_term_text(data),
             'response_time': response_time,
+            'response_template_v2': response_template_v2,
         }
         
         # Условные блоки текста
@@ -269,13 +283,27 @@ ${lease_term_text}
         else:
             template_data['transportation_text'] = ''
         
-        # ОСВР — только филиал «Краснодар» (решение владельца 2026-10-15), ответ — в блоке шаблона «Риски ОСВР»
-        from summaries.response_sections import OSVR_BRANCH
-        template_data['osvr_text'] = (
-            'Просим указать, включены ли в расчёт риски ОСВР, — в приложенном шаблоне ответа (блок «Риски ОСВР»). '
-            'Если ОСВР предлагается отдельным вариантом — дайте его во втором варианте.\n'
-            if (data.get('branch') or '').strip() == OSVR_BRANCH else ''
-        )
+        from summaries.response_sections import requested_risks
+        risks = requested_risks(data)
+        if risks['rnpk']:
+            template_data['rnpk_text'] = (
+                'Будут ли прописаны в полисе риски РНПК — просим указать в приложенном шаблоне ответа '
+                '(блок «Риски РНПК»).\n'
+                if response_template_v2 else
+                'Просим указать в ответном письме, будут ли прописаны в полисе риски РНПК.\n'
+            )
+        else:
+            template_data['rnpk_text'] = ''
+
+        template_data['osvr_text'] = ''
+        if risks['osvr']:
+            template_data['osvr_text'] = (
+                'Просим указать, включены ли в расчёт риски ОСВР, — в приложенном шаблоне ответа '
+                '(блок «Риски ОСВР»). Если ОСВР предлагается отдельным вариантом — дайте его во втором варианте.\n'
+                if response_template_v2 else
+                'Просим указать в ответном письме, включены ли в расчёт риски ОСВР. '
+                'Если ОСВР предлагается отдельным вариантом — дайте его во втором варианте.\n'
+            )
 
         template_data['construction_work_text'] = (
             'Обратите внимание, требуется страхование монтажных (строительно-монтажных) работ на площадке ЛП по установке оборудования.\n'
