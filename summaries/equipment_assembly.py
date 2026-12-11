@@ -50,6 +50,8 @@ def clean_values(values, *, required=False, percent_rate=False):
 
     required=False разрешает пустой исторический ответ; заполненный блок всегда проверяется целиком.
     Для частичного ручного обновления вызывающий объединяет values с сохранёнными полями компании.
+    При статусе separate обязателен только сам статус: тариф, премия, порядок начисления и условия
+    сохраняются, если их указали, и не требуются. Ноль — допустимое число, а не бесплатное покрытие.
     """
     raw_status = _text(values.get('equipment_assembly_status'))
     status = EQUIPMENT_ASSEMBLY.fields[0].match_choice(raw_status) if raw_status else ''
@@ -61,12 +63,7 @@ def clean_values(values, *, required=False, percent_rate=False):
     terms = _text(values.get('equipment_assembly_terms'))
     if not status and (required or rate is not None or cost is not None or basis or terms):
         raise EquipmentAssemblyError('Не заполнен блок «Монтаж/демонтаж спецтехники»: укажите статус покрытия.')
-    if status == 'separate':
-        if not any(v is not None and v > 0 for v in (rate, cost)):
-            raise EquipmentAssemblyError('Монтаж/демонтаж: за доплату укажите положительный дополнительный тариф или премию.')
-        if not any(c.isalnum() for c in basis):
-            raise EquipmentAssemblyError('Монтаж/демонтаж: укажите порядок и базу начисления дополнительной стоимости.')
-    else:
+    if status != 'separate':
         rate, cost, basis = None, None, ''
     return dict(zip(FIELDS, (status, rate, cost, basis, terms)))
 
@@ -79,13 +76,19 @@ def format_number(value):
 
 
 def coverage_text(response):
-    """Короткая колонка свода. Обе величины сохраняются, стоимость ни с чем не суммируется."""
+    """Короткая колонка свода. Обе величины сохраняются, стоимость ни с чем не суммируется.
+
+    Пустая или нулевая доплата не становится «Включено» и не выглядит как подтверждённая
+    бесплатная цена: в колонке остаётся «За дополнительную плату».
+    """
     status = getattr(response, 'equipment_assembly_status', '')
     if status == 'separate':
         parts = []
-        if response.equipment_assembly_rate is not None:
-            parts.append(f'Доп. тариф {format_number(response.equipment_assembly_rate)}%')
-        if response.equipment_assembly_cost is not None:
-            parts.append(f'Доп. премия {format_number(response.equipment_assembly_cost)} ₽')
-        return '\n'.join(parts) or 'Нет данных'
+        rate = getattr(response, 'equipment_assembly_rate', None)
+        cost = getattr(response, 'equipment_assembly_cost', None)
+        if rate is not None and rate > 0:
+            parts.append(f'Доп. тариф {format_number(rate)}%')
+        if cost is not None and cost > 0:
+            parts.append(f'Доп. премия {format_number(cost)} ₽')
+        return '\n'.join(parts) or 'За дополнительную плату'
     return {'included': 'Включено', 'declined': 'Не страхуем', 'not_applicable': 'Не применимо'}.get(status, 'Нет данных')

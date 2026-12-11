@@ -8,7 +8,6 @@ from io import BytesIO
 from types import SimpleNamespace
 
 from django.contrib.auth.models import Group, User
-from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
@@ -17,7 +16,7 @@ from openpyxl import load_workbook
 
 from core.templates import EmailTemplateGenerator
 from insurance_requests.models import InsuranceRequest
-from summaries.equipment_assembly import FIELDS, EquipmentAssemblyError, clean_values
+from summaries.equipment_assembly import FIELDS, EquipmentAssemblyError, clean_values, coverage_text
 from summaries.exceptions import MissingDataError
 from summaries.models import InsuranceOffer, InsuranceSummary, InsurerResponse
 from summaries.response_sections import EQUIPMENT_ASSEMBLY, EQUIPMENT_ASSEMBLY_CHOICES, SMR, required_sections
@@ -83,7 +82,10 @@ class AssemblyEmailTests(SimpleTestCase):
                 self.assertIn('Монтаж/демонтаж спецтехники.', body)
                 self.assertIn('повреждения или гибели застрахованной спецтехники', body)
                 self.assertIn('монтажа, демонтажа, сборки и разборки', body)
-                self.assertIn('тариф или размер дополнительной страховой премии', body)
+                self.assertIn('Просим указать статус покрытия', body)
+                self.assertIn('указываются при наличии информации', body)
+                self.assertIn('Доплату не включайте в премию по годам', body)
+                self.assertNotIn('тариф или размер дополнительной страховой премии', body)
                 self.assertEqual('«Ответ страховщика»' in body, v2)
 
     def test_other_types_have_no_new_requirement(self):
@@ -124,6 +126,9 @@ class AssemblyTemplateTests(SimpleTestCase):
         self.assertEqual(dv.formula1.strip('"').split(','), [label for _, label in EQUIPMENT_ASSEMBLY_CHOICES])
         self.assertIn('%', _cell(wb, 'equipment_assembly_rate').number_format)
         self.assertEqual(wb['_meta']['B1'].value, 2)
+        text = ' '.join(str(c.value) for row in ws for c in row if c.value)
+        self.assertIn('Укажите статус покрытия', text)
+        self.assertNotIn('положительный тариф или премия', text)
 
     def test_non_equipment_and_old_request_do_not_require_block(self):
         for req in (self._request('КАСКО'), self._request('страхование имущества'), self._request(created=BEFORE)):
@@ -137,7 +142,10 @@ class AssemblyTemplateTests(SimpleTestCase):
         wb = load_workbook(BytesIO(build_v2()))
         text = ' '.join(str(c.value) for row in wb['Ответ СК'] for c in row if c.value)
         self.assertIn(EQUIPMENT_ASSEMBLY.condition_text, text)
-        self.assertIn('порядок/база начисления', text)
+        self.assertIn('Укажите статус покрытия. При страховании за дополнительную плату', text)
+        self.assertIn('указываются при наличии информации', text)
+        self.assertNotIn('положительный тариф или премия', text)
+        self.assertNotIn('порядок/база начисления', text)
         self.assertFalse(_cell(wb, FIELDS[0]).protection.locked)
 
     def test_base_addresses_and_v1_stay_compatible(self):
@@ -163,14 +171,67 @@ class AssemblyValidationTests(SimpleTestCase):
         result = clean_values(_values('separate', rate='0.15', cost='15000', cost_basis='За год от СС 10 млн'))
         self.assertEqual((result['equipment_assembly_rate'], result['equipment_assembly_cost']), (Decimal('.15'), Decimal('15000')))
 
-    def test_separate_requires_positive_number(self):
-        for values in (_values('separate'), _values('separate', rate=0, cost=0, cost_basis='За год')):
-            with self.subTest(values=values), self.assertRaisesMessage(EquipmentAssemblyError, 'положительный'):
-                clean_values(values)
+    def test_separate_without_extra_fields(self):
+        result = clean_values(_values('separate'))
+        self.assertEqual(result['equipment_assembly_status'], 'separate')
+        self.assertIsNone(result['equipment_assembly_rate'])
+        self.assertIsNone(result['equipment_assembly_cost'])
+        self.assertEqual(result['equipment_assembly_cost_basis'], '')
+        self.assertEqual(result['equipment_assembly_terms'], '')
 
-    def test_separate_requires_basis(self):
-        with self.assertRaisesMessage(EquipmentAssemblyError, 'порядок и базу'):
-            clean_values(_values('separate', cost=15000))
+    def test_separate_premium_only(self):
+        result = clean_values(_values('separate', cost='20 000'))
+        self.assertEqual(result['equipment_assembly_cost'], Decimal('20000'))
+        self.assertIsNone(result['equipment_assembly_rate'])
+        self.assertEqual(result['equipment_assembly_cost_basis'], '')
+
+    def test_separate_rate_only(self):
+        result = clean_values(_values('separate', rate='0,15%'))
+        self.assertEqual(result['equipment_assembly_rate'], Decimal('0.15'))
+        self.assertIsNone(result['equipment_assembly_cost'])
+        self.assertEqual(result['equipment_assembly_cost_basis'], '')
+
+    def test_separate_rate_and_premium(self):
+        result = clean_values(_values('separate', rate='0,15%', cost='20000'))
+        self.assertEqual((result['equipment_assembly_rate'], result['equipment_assembly_cost']),
+                         (Decimal('0.15'), Decimal('20000')))
+
+    def test_separate_with_price_and_basis(self):
+        result = clean_values(_values('separate', cost='20000', cost_basis='От страховой суммы за год', terms='Франшиза 10 000'))
+        self.assertEqual(result['equipment_assembly_cost'], Decimal('20000'))
+        self.assertEqual(result['equipment_assembly_cost_basis'], 'От страховой суммы за год')
+        self.assertEqual(result['equipment_assembly_terms'], 'Франшиза 10 000')
+
+    def test_separate_terms_only(self):
+        result = clean_values(_values('separate', terms='Условия уточняются после выбора СК'))
+        self.assertEqual(result['equipment_assembly_status'], 'separate')
+        self.assertEqual(result['equipment_assembly_terms'], 'Условия уточняются после выбора СК')
+        self.assertIsNone(result['equipment_assembly_cost'])
+
+    def test_zero_is_stored_and_not_treated_as_free_coverage(self):
+        result = clean_values(_values('separate', rate=0, cost='0', cost_basis='За год'))
+        self.assertEqual(result['equipment_assembly_status'], 'separate')
+        self.assertEqual(result['equipment_assembly_rate'], Decimal('0'))
+        self.assertEqual(result['equipment_assembly_cost'], Decimal('0'))
+        self.assertEqual(coverage_text(SimpleNamespace(**result)), 'За дополнительную плату')
+
+    def test_coverage_text(self):
+        cases = (
+            ('included', {}, 'Включено'),
+            ('separate', {}, 'За дополнительную плату'),
+            ('separate', {'equipment_assembly_cost': Decimal('20000')}, 'Доп. премия 20 000 ₽'),
+            ('separate', {'equipment_assembly_rate': Decimal('0.15')}, 'Доп. тариф 0,15%'),
+            ('separate', {'equipment_assembly_rate': Decimal('0.15'), 'equipment_assembly_cost': Decimal('20000')},
+             'Доп. тариф 0,15%\nДоп. премия 20 000 ₽'),
+            ('separate', {'equipment_assembly_rate': Decimal('0'), 'equipment_assembly_cost': Decimal('0')},
+             'За дополнительную плату'),
+            ('declined', {}, 'Не страхуем'),
+            ('not_applicable', {}, 'Не применимо'),
+            ('', {}, 'Нет данных'),
+        )
+        for status, extra, expected in cases:
+            with self.subTest(status=status, extra=extra):
+                self.assertEqual(coverage_text(SimpleNamespace(equipment_assembly_status=status, **extra)), expected)
 
     def test_not_applicable_explanation_optional(self):
         for terms in ('', '—', '...'):
@@ -209,11 +270,14 @@ class AssemblyValidationTests(SimpleTestCase):
 
     def test_model_clean_uses_same_rules_and_clears_prices(self):
         response = InsurerResponse(**_values('separate', cost=15000))
-        with self.assertRaises(ValidationError):
-            response.clean()
+        response.clean()
+        self.assertEqual(response.equipment_assembly_status, 'separate')
+        self.assertEqual(response.equipment_assembly_cost, Decimal('15000'))
+        self.assertEqual(response.equipment_assembly_cost_basis, '')
         response.equipment_assembly_status = 'included'
         response.clean()
         self.assertIsNone(response.equipment_assembly_cost)
+        self.assertEqual(response.equipment_assembly_cost_basis, '')
 
 
 @override_settings(RESPONSE_TEMPLATE_V2_FOR_ALL=True, RESPONSE_TEMPLATE_V2_SINCE='2026-10-08', EQUIPMENT_ASSEMBLY_SINCE=SINCE)
@@ -228,10 +292,10 @@ class AssemblyFlowTests(TestCase):
         cls.req.refresh_from_db()
         cls.summary = InsuranceSummary.objects.create(request=cls.req, status='collecting')
 
-    def _workbook(self, values=None, *, year=1, old=False, remove_names=False):
+    def _workbook(self, values=None, *, year=1, old=False, remove_names=False, company='Согаз'):
         wb = load_workbook(BytesIO(build_v1() if old else build_v2(self.req, self.summary.pk)))
         ws = wb.active
-        ws['B2'], ws['B3'] = 'Согаз', 'РФ'
+        ws['B2'], ws['B3'] = company, 'РФ'
         for col, value in zip('BDEF', (10000000, 200000, 0, 1)):
             ws[f'{col}{year + 5}'] = value
         if not old:
@@ -314,10 +378,114 @@ class AssemblyFlowTests(TestCase):
         self.assertEqual(response.equipment_assembly_cost_basis, 'За одну операцию')
         self.assertEqual(response.equipment_assembly_terms, 'Франшиза 10 000 ₽')
 
+    def _assert_separate(self, response, **expected):
+        self.assertEqual(response.equipment_assembly_status, 'separate')
+        self.assertEqual(response.equipment_assembly_rate, expected.get('rate'))
+        self.assertEqual(response.equipment_assembly_cost, expected.get('cost'))
+        self.assertEqual(response.equipment_assembly_cost_basis, expected.get('basis', ''))
+        self.assertEqual(response.equipment_assembly_terms, expected.get('terms', ''))
+
+    def test_import_separate_optional_details(self):
+        cases = (
+            ('status only', _values('separate'), {}),
+            ('premium only', _values('separate', cost=20000), {'cost': Decimal('20000')}),
+            ('rate only', _values('separate', rate='0,15%'), {'rate': Decimal('0.15')}),
+            ('rate and premium', _values('separate', rate='0,15%', cost=20000),
+             {'rate': Decimal('0.15'), 'cost': Decimal('20000')}),
+            ('price and basis', _values('separate', cost=20000, cost_basis='От СС за год', terms='Лимит 1 млн'),
+             {'cost': Decimal('20000'), 'basis': 'От СС за год', 'terms': 'Лимит 1 млн'}),
+            ('terms only', _values('separate', terms='Условия уточняются'), {'terms': 'Условия уточняются'}),
+            ('zeros', _values('separate', rate=0, cost=0), {'rate': Decimal('0'), 'cost': Decimal('0')}),
+        )
+        for label, values, expected in cases:
+            with self.subTest(label=label):
+                self.summary.offers.all().delete()
+                self.summary.insurer_responses.all().delete()
+                self._process(values)
+                self._assert_separate(self._response(), **expected)
+                self.assertEqual(self.summary.offers.get().premium_with_franchise_1, Decimal('200000'))
+
+    def test_manual_edit_separate_optional_details(self):
+        cases = (
+            ('status only', {}, {}),
+            ('premium only', {'cost': '20 000'}, {'cost': Decimal('20000')}),
+            ('rate only', {'rate': '0,15%'}, {'rate': Decimal('0.15')}),
+            ('rate and premium', {'rate': '0,15%', 'cost': '20000'},
+             {'rate': Decimal('0.15'), 'cost': Decimal('20000')}),
+            ('price and basis', {'cost': '20000', 'cost_basis': 'От СС за год', 'terms': 'Лимит 1 млн'},
+             {'cost': Decimal('20000'), 'basis': 'От СС за год', 'terms': 'Лимит 1 млн'}),
+            ('terms only', {'terms': 'Условия уточняются'}, {'terms': 'Условия уточняются'}),
+            ('zeros', {'rate': '0', 'cost': '0'}, {'rate': Decimal('0'), 'cost': Decimal('0')}),
+        )
+        for label, extra, expected in cases:
+            with self.subTest(label=label):
+                self.summary.offers.all().delete()
+                self.summary.insurer_responses.all().delete()
+                self._offer()
+                response = self._post(**_values('separate', **extra))
+                self.assertEqual(response.status_code, 200, response.content)
+                self._assert_separate(self._response(), **expected)
+                self.assertEqual(self.summary.offers.get().premium_with_franchise_1, Decimal('200000'))
+
+    def test_pari_incident_loads_without_basis_and_keeps_main_premium(self):
+        """Ответ «ПАРИ»: separate, премия 20 000 ₽, база начисления пустая. Файл со старой подсказкой."""
+        wb = self._workbook(_values('separate', cost=20000), company='ПАРИ')
+        ws = wb.active
+        title_row = next(c.row for row in ws for c in row if c.value == EQUIPMENT_ASSEMBLY.title)
+        ws.cell(title_row + 1, 1).value = (
+            'Повреждение или гибель самой застрахованной спецтехники при монтаже, демонтаже, сборке и разборке. '
+            'За доплату: положительный тариф или премия и порядок/база начисления. '
+            'Доплату не включайте в премию по годам.'
+        )
+        out = BytesIO()
+        wb.save(out)
+        file = SimpleUploadedFile('pari-response.xlsx', out.getvalue(), content_type=XLSX)
+        ExcelResponseProcessor().process_excel_file(file, self.summary, user=self.staff)
+        response = InsurerResponse.objects.get(summary=self.summary, company_name='Пари')
+        self._assert_separate(response, cost=Decimal('20000'))
+        offer = self.summary.offers.get()
+        self.assertEqual(offer.company_name, 'Пари')
+        self.assertEqual(offer.premium_with_franchise_1, Decimal('200000'))
+        self.client.force_login(self.staff)
+        page = self.client.get(reverse('summaries:summary_detail', args=[self.summary.pk]))
+        self.assertContains(page, 'Доп. премия 20 000 ₽')
+        self.assertContains(page, 'не включено в ИТОГО')
+        line = next(line for line in display_lines(self.summary, ['Пари'])['Пари']['lines']
+                    if line['label'] == EQUIPMENT_ASSEMBLY.title)
+        self.assertEqual(line['text'], 'Доп. премия 20 000 ₽')
+        for client in (True, False):
+            with self.subTest(client=client):
+                exported = self._export(client=client, data_only=True)['Свод']
+                headers = [c.value for c in exported[9]]
+                self.assertEqual(exported.cell(11, headers.index('Монтаж/демонтаж') + 1).value, 'Доп. премия 20 000 ₽')
+                self.assertEqual(exported['B11'].value, 200000)
+
+    def test_card_and_exports_show_separate_without_price(self):
+        self._process(_values('separate', terms='По согласованию', cost_basis='За одну операцию'))
+        self.client.force_login(self.staff)
+        page = self.client.get(reverse('summaries:summary_detail', args=[self.summary.pk]))
+        self.assertContains(page, 'За дополнительную плату')
+        self.assertContains(page, 'По согласованию')
+        self.assertContains(page, 'За одну операцию')
+        self.assertContains(page, 'не включено в ИТОГО')
+        line = next(line for line in display_lines(self.summary, ['Согаз'])['Согаз']['lines']
+                    if line['label'] == EQUIPMENT_ASSEMBLY.title)
+        self.assertEqual(line['text'], 'За дополнительную плату · За одну операцию · По согласованию')
+        self.assertEqual(line['note'], 'не включено в ИТОГО')
+        for client in (True, False):
+            with self.subTest(client=client):
+                exported = self._export(client=client, data_only=True)['Свод']
+                headers = [c.value for c in exported[9]]
+                self.assertEqual(exported.cell(11, headers.index('Монтаж/демонтаж') + 1).value, 'За дополнительную плату')
+                notes = exported.cell(11, headers.index('Комментарии') + 1).value
+                self.assertIn('За одну операцию', notes)
+                self.assertIn('По согласованию', notes)
+                self.assertEqual(exported['B11'].value, 200000)
+
     def test_invalid_imports_rejected_before_database_writes(self):
-        invalid = ({}, _values('separate'), _values('separate', cost=15000),
-                   _values('unknown'), _values('separate', cost=-1, cost_basis='За год'),
-                   _values('included', rate='-0,15%'))
+        invalid = ({}, _values('unknown'), _values('separate', cost=-1, cost_basis='За год'),
+                   _values('included', rate='-0,15%'), _values('separate', rate='NaN'),
+                   _values('separate', cost='Infinity'))
         for values in invalid:
             with self.subTest(values=values), self.assertRaises(MissingDataError):
                 self._process(values)
@@ -390,7 +558,7 @@ class AssemblyFlowTests(TestCase):
 
     def test_invalid_manual_edits_leave_previous_response_untouched(self):
         self._process(_values('included'))
-        for values in (_values('separate'), _values('maybe'), _values('included', cost='-1'), _values('')):
+        for values in (_values('maybe'), _values('included', cost='-1'), _values(''), _values('separate', rate='дорого')):
             with self.subTest(values=values):
                 response = self._post(**values)
                 self.assertEqual(response.status_code, 400)
@@ -404,6 +572,9 @@ class AssemblyFlowTests(TestCase):
             self.assertContains(page, text)
         self.assertContains(page, 'name="equipment_assembly_rate"')
         self.assertContains(page, 'name="equipment_assembly_cost" value="15 000,25"')
+        self.assertContains(page, 'Указывается при наличии информации')
+        self.assertNotContains(page, 'За доплату — обязательно')
+        self.assertNotContains(page, 'положительный тариф или премию')
         line = next(line for line in display_lines(self.summary, ['Согаз'])['Согаз']['lines'] if line['label'] == EQUIPMENT_ASSEMBLY.title)
         self.assertEqual(line['note'], 'не включено в ИТОГО')
 
@@ -420,6 +591,15 @@ class AssemblyFlowTests(TestCase):
         self.assertEqual(page.status_code, 200)
         self.assertEqual(self.summary.offers.count(), 1)
         self.assertEqual(self._response().equipment_assembly_cost, Decimal('15000'))
+        self.assertEqual(self.summary.offers.get().premium_with_franchise_1, Decimal('200000'))
+        status_only = dict(data, company_name='Пари', insurance_year='1')
+        page = self.client.post(url, {**status_only, **_values('separate')}, follow=True)
+        self.assertEqual(page.status_code, 200)
+        pari = InsurerResponse.objects.get(summary=self.summary, company_name='Пари')
+        self.assertEqual(pari.equipment_assembly_status, 'separate')
+        self.assertIsNone(pari.equipment_assembly_cost)
+        self.assertEqual(pari.equipment_assembly_cost_basis, '')
+        self.assertEqual(self.summary.offers.get(company_name='Пари').premium_with_franchise_1, Decimal('200000'))
 
     def test_saved_historical_email_not_regenerated_on_view(self):
         text = 'Ранее сохранённое письмо, исправленное сотрудником.'

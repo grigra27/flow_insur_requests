@@ -326,13 +326,13 @@ EQUIPMENT_ASSEMBLY = ResponseSection(
     fields=(
         SectionField('equipment_assembly_status', 'Статус покрытия', CHOICE, choices=EQUIPMENT_ASSEMBLY_CHOICES),
         SectionField('equipment_assembly_rate', 'Дополнительный тариф, %', RATE, required=False,
-                     hint='Например: 0,15% (со знаком %). Укажите базу расчёта ниже.'),
+                     hint='Например: 0,15% (со знаком %). Указывается при наличии информации.'),
         SectionField('equipment_assembly_cost', 'Дополнительная премия, ₽', MONEY, required=False,
-                     hint='Не включайте её в премию по годам. За доплату: укажите положительный тариф или премию.'),
+                     hint='Не включайте её в премию по годам. Указывается при наличии информации.'),
         SectionField('equipment_assembly_cost_basis', 'Порядок и база начисления', TEXT, required=False,
-                     hint='За доплату — обязательно: база тарифа; премия за год / весь срок / одну операцию / иной порядок.'),
+                     hint='При наличии информации: база тарифа; премия за год, весь срок, одну операцию или иной порядок.'),
         SectionField('equipment_assembly_terms', 'Ограничения и условия', TEXT, required=False,
-                     hint='Франшиза, исключения, лимиты, период покрытия. Для «Не применимо» пояснение необязательно.'),
+                     hint='Франшиза, исключения, лимиты, период покрытия. Указывается при наличии информации.'),
     ),
     summary_column='Монтаж/демонтаж',
 )
