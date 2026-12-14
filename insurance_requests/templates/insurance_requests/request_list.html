@@ -410,12 +410,17 @@
                         <td class="sl-cell-number">
                             <div class="sl-number-line">
                                 <span class="sl-number">
-                                    {% if request.item_count and request.item_count > 1 %}
+                                    {% if request.is_pledged_property %}
+                                        {{ request.dfa_number }}
+                                    {% elif request.item_count and request.item_count > 1 %}
                                         {{ request.dfa_display }}
                                     {% else %}
                                         {{ request.get_display_name }}
                                     {% endif %}
                                 </span>
+                                {% if request.is_pledged_property %}
+                                    {% include "insurance_requests/includes/_pledge_badge.html" %}
+                                {% endif %}
                                 {% if request.item_count and request.item_count > 1 %}
                                     {% if request.item_no == 1 %}
                                         <span class="request-list-badge request-list-badge--batch"

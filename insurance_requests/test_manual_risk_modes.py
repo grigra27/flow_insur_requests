@@ -188,6 +188,7 @@ class RiskRequestModeViewTests(TestCase):
         self.client.post(url, {'email_subject': 'Тема', 'email_body': 'Ручной текст после проверки'})
         for changes in (
             {'insured_party': 'lessee'},
+            {'pledge_owner_name': 'ООО Будущий собственник'},
             {'insurance_period': 'на весь срок лизинга'},
             {'client_name': 'ООО Новый собственник'},
             {'dfa_number': 'ДФА-2'},
@@ -214,6 +215,37 @@ class RiskRequestModeViewTests(TestCase):
         self.assertEqual(obj.insured_party, 'lessor')
         self.assertEqual(obj.status, 'emails_sent')
         self.assertTrue(obj.additional_data['email_update_required'])
+
+    def test_pledge_owner_edit_and_email_replacement_require_review_of_current_version(self):
+        obj = self.request_obj
+        detail = self._edit(
+            is_pledged_property='on', insured_party='lessee', pledge_owner_name='ООО Новый собственник',
+        )
+        self.assertContains(detail, 'Собственник на начало страхования')
+        self.assertContains(detail, 'ООО Новый собственник')
+        obj.refresh_from_db()
+        self.assertEqual(obj.client_name, 'ООО Тест')
+        self.assertEqual(obj.pledge_owner, 'ООО Новый собственник')
+        self.assertEqual(obj.pledge_policyholder, 'ООО Тест')
+        manual = reverse('insurance_requests:preview_email', args=[obj.pk])
+        self.client.post(manual, {'email_subject': 'Тема', 'email_body': 'Договоры ТС-01 и ТС-02. Идёт выкуп.'})
+
+        generate = reverse('insurance_requests:generate_email', args=[obj.pk])
+        comparison = self.client.get(generate)
+        self.assertContains(comparison, 'Договоры ТС-01 и ТС-02. Идёт выкуп.')
+        self.assertContains(comparison, 'Собственник на начало страхования — ООО Новый собственник.')
+        self.assertContains(comparison, 'Страхователь — ООО Тест.')
+        self.assertEqual(self.client.post(generate).status_code, 409)
+
+        self.client.post(manual, {'email_subject': 'Тема', 'email_body': 'Новое уточнение о выкупе.'})
+        stale = self.client.post(generate, {'confirmed_revision': comparison.context['confirmed_revision']})
+        self.assertContains(stale, 'Новое уточнение о выкупе.', status_code=409)
+        obj.refresh_from_db()
+        self.assertEqual(obj.email_body, 'Новое уточнение о выкупе.')
+        confirmed = self.client.post(generate, {'confirmed_revision': stale.context['confirmed_revision']})
+        self.assertEqual(confirmed.status_code, 302)
+        obj.refresh_from_db()
+        self.assertIn('Собственник на начало страхования — ООО Новый собственник.', obj.email_body)
 
     def test_batch_siblings_keep_independent_modes(self):
         batch_id = uuid.uuid4()

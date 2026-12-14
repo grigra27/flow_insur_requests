@@ -292,7 +292,7 @@ class SummaryExportV2Service(SummaryDataService):
         rows = [
             ('Заявка №', request.dfa_display if request.is_pledged_property else request.dfa_number),
             ('Объект страхования', object_text),
-            ('Клиент / собственник' if request.is_pledged_property else 'Лизингополучатель', request.client_name),
+            ('Клиент' if request.is_pledged_property else 'Лизингополучатель', request.client_name),
             ('Цели использования', request.usage_purposes or ''),
         ]
         if (summary.notes or '').strip():  # пустое примечание не показываем — строка остаётся пустой
@@ -308,6 +308,8 @@ class SummaryExportV2Service(SummaryDataService):
             ws.merge_cells(f'B{r}:{value_end}{r}')
             ws[f'B{r}'].value = self._sanitize_excel_text(value)
             ws[f'B{r}'].font = _font(self.fs['field'], bold=label in ('Заявка №', 'Объект страхования'))
+            if request.is_pledged_property and label == 'Заявка №':
+                ws[f'B{r}'].fill = PatternFill('solid', fgColor='FFF2DC')
             ws[f'B{r}'].alignment = Alignment(vertical='top', wrap_text=True)
             ws.row_dimensions[r].height = max(17, _text_lines(ws[f'B{r}'].value, chars) * 15)
 
@@ -780,7 +782,7 @@ class SummaryExportV2Service(SummaryDataService):
 
     def _build_request_sheet(self, ws, request) -> None:
         ws.sheet_view.showGridLines = False
-        ws.column_dimensions['A'].width = 30
+        ws.column_dimensions['A'].width = 38 if request.is_pledged_property else 30
         ws.column_dimensions['B'].width = 80
         ws.merge_cells('A1:B1')
         ws['A1'] = 'Параметры, по которым делался запрос'

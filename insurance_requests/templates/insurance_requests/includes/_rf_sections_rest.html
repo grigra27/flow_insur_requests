@@ -8,16 +8,23 @@
              data-beneficiary="{{ form.pledge_beneficiary }}">
             <label class="rf-toggle rf-toggle--pledge">{{ form.is_pledged_property }}<span>{{ form.is_pledged_property.label }}</span></label>
             {% if pledge_suggested %}
-            <div class="rf-help">В имени файла указано «залог». Включите режим, если имущество передаётся в залог.</div>
+            <div class="rf-help">В имени файла указано «залог». Проверьте назначение имущества.</div>
             {% endif %}
             <div class="mt-2{% if not form.is_pledged_property.value %} d-none{% endif %}" id="rf-pledge-details">
-                <div class="rf-help">Собственник — <b id="rf-pledge-owner">{{ form.client_name.value|default:"клиент" }}</b> · Выгодоприобретатель — <b>{{ form.pledge_beneficiary }}</b></div>
+                <div class="rf-help mb-2">Выгодоприобретатель — <b>{{ form.pledge_beneficiary }}</b></div>
+                <div class="rf-grid mb-2">
+                    {% include "insurance_requests/includes/_rf_field.html" with f=form.pledge_owner_name span=2 show_help=True %}
+                    <div class="rf-field rf-span-2 rf-help">
+                        Если поле пустое, собственник — <b id="rf-pledge-owner">{{ form.client_name.value|default:"клиент" }}</b>.
+                        При выкупе имущества проверьте, кому оно будет принадлежать к началу страхования.
+                    </div>
+                </div>
                 <div class="rf-help mb-2">Проверьте страхователя и срок страхования. Срок страхования может отличаться от срока договора лизинга.</div>
                 <label class="rf-toggle rf-toggle--pledge">{{ form.request_insurance_sum_from_insurers }}<span>{{ form.request_insurance_sum_from_insurers.label }}</span></label>
                 {{ form.request_insurance_sum_from_insurers.errors }}
             </div>
         </div>
-        <script src="{% static 'js/request-pledge.js' %}?v=1" defer></script>
+        <script src="{% static 'js/request-pledge.js' %}?v=2" defer></script>
         <div class="rf-grid">
             {% include "insurance_requests/includes/_rf_field.html" with f=form.insurance_type email=True %}
             {% include "insurance_requests/includes/_rf_field.html" with f=form.insurance_period email=True show_help=True %}

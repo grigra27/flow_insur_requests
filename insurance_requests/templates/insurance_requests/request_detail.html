@@ -13,6 +13,9 @@
         <div class="rq-head__title-row">
             <h1 class="rq-title">{{ request.get_display_name }}</h1>
             <span class="rq-status rq-status--{{ request.status }}" id="status-pill">{{ request.get_status_display }}</span>
+            {% if request.is_pledged_property %}
+                {% include "insurance_requests/includes/_pledge_badge.html" %}
+            {% endif %}
             {% if request.item_count and request.item_count > 1 %}
                 <span class="rq-chip rq-chip--batch"><i class="bi bi-collection"></i> Партия {{ request.item_no }}/{{ request.item_count }}</span>
             {% endif %}
@@ -125,7 +128,7 @@
                     <div><dt>ИНН</dt><dd>{{ request.inn|default:"—" }}</dd></div>
                     <div><dt>{% if request.is_pledged_property %}Связанный {% endif %}ДФА</dt><dd>{{ request.dfa_number|default:"—" }}</dd></div>
                     {% if request.is_pledged_property %}
-                    <div><dt>Собственник</dt><dd>{{ request.client_name }}</dd></div>
+                    <div><dt>Собственник на начало страхования</dt><dd>{{ request.pledge_owner }}</dd></div>
                     <div><dt>Страхователь</dt><dd>{{ request.pledge_policyholder }}</dd></div>
                     <div><dt>Выгодоприобретатель</dt><dd>{{ request.pledge_beneficiary }}</dd></div>
                     {% if request.request_insurance_sum_from_insurers %}
