@@ -141,6 +141,7 @@
                 {% endif %}
                 <div class="obj-name">{{ object_title }}</div>
                 {% if object_kind %}<div class="obj-kind">{{ object_kind }}</div>{% endif %}
+                {% if facts %}
                 <div style="height: 5pt;"></div>
                 <table class="facts">
                     <tr>
@@ -149,6 +150,7 @@
                         {% endfor %}
                     </tr>
                 </table>
+                {% endif %}
                 <div style="height: 6pt;"></div>
                 <table>
                     <tr>

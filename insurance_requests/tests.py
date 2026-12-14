@@ -300,6 +300,22 @@ class RequestApplicationPdfExportTest(TestCase):
         reader = PdfReader(BytesIO(pdf_bytes))
         return "\n".join(page.extract_text() for page in reader.pages)
 
+    def test_pdf_accepts_an_object_description_without_structured_facts(self):
+        url = reverse('insurance_requests:export_request_application', args=[self.request.pk])
+        for pledged in (False, True):
+            with self.subTest(pledged=pledged):
+                InsuranceRequest.objects.filter(pk=self.request.pk).update(
+                    brand='', model='', manufacturing_year='', condition=None,
+                    object_description='Учебный автомобиль', acquisition_cost_value=None,
+                    is_pledged_property=pledged, request_insurance_sum_from_insurers=pledged,
+                )
+                response = self.user_client.get(url)
+                self.assertEqual(response.status_code, 200)
+                text = self._extract_text(response.content)
+                self.assertIn('Учебный автомобиль', text)
+                if pledged:
+                    self.assertIn('не указана', text)
+
     def test_request_detail_shows_application_pdf_button_for_superuser(self):
         response = self.superuser_client.get(
             reverse('insurance_requests:request_detail', kwargs={'pk': self.request.pk})
