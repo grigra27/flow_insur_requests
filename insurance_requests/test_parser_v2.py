@@ -1841,6 +1841,67 @@ class ParserV2UploadTests(TestCase):
             content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         )
 
+    def test_pledged_upload_preserves_dfa_and_copies_terms_to_grouped_objects(self):
+        from pypdf import PdfReader
+
+        self.client.force_login(self.regular_user)
+        identical = ('LADA Largus', 2024, 'б/у', '78.05', None)
+        another = ('Toyota Camry', 2023, 'новое', '249', 4_500_000)
+        upload_url = reverse('insurance_requests:upload_excel_v2')
+        preview = self.client.post(upload_url, {
+            'excel_file': self._xlsx_upload_with_object_specs(
+                [identical, identical, another], filename='Залог — пример.xlsx',
+            ),
+        })
+        self.assertContains(preview, 'В имени файла указано «залог»')
+        self.assertFalse(preview.context['form']['is_pledged_property'].value())
+        data = self._post_data_from_preview(preview)
+        data.update(dfa_number='ТС-10001', is_pledged_property='on', request_insurance_sum_from_insurers='on')
+
+        created = self.client.post(upload_url, data)
+        self.assertEqual(created.status_code, 302)
+        first, second = InsuranceRequest.objects.order_by('item_no')
+        self.assertEqual(first.source_batch_id, second.source_batch_id)
+        self.assertEqual([first.source_object_count, second.source_object_count], [2, 1])
+        self.assertIsNone(first.acquisition_cost_value)
+        for item in (first, second):
+            self.assertEqual(item.dfa_number, 'ТС-10001')
+            self.assertEqual(item.insured_party, 'lessee')
+            self.assertTrue(item.is_pledged_property)
+            self.assertTrue(item.request_insurance_sum_from_insurers)
+            self.assertEqual(item.insurance_period, '1 год')
+        self.assertContains(self.client.get(reverse('insurance_requests:request_list')), 'Залог к ДФА ТС-10001')
+
+        single_url = reverse('insurance_requests:export_request_application', args=[first.pk])
+        batch_url = reverse('insurance_requests:export_batch_application', args=[first.pk])
+        for url in (single_url, batch_url):
+            with self.subTest(url=url):
+                pdf = self.client.get(url, {'kit': 1})
+                self.assertEqual(pdf['Content-Type'], 'application/pdf')
+                self.assertIn('%D0%97%D0%B0%D0%BB%D0%BE%D0%B3', pdf['Content-Disposition'])
+                document = PdfReader(BytesIO(pdf.content))
+                text = ' '.join(' '.join(page.extract_text().split()) for page in document.pages)
+                self.assertIn('ЗАЛОГОВОЕ ИМУЩЕСТВО', text)
+                self.assertIn('ТС-10001', text)
+                self.assertIn('Лизинг', text)
+                self.assertIn('Срок страхования 1 год', text)
+                self.assertIn('По предложению страховщика', text)
+                self.assertIn('LADA Largus', text)
+                if url == batch_url:
+                    self.assertIn('Toyota Camry', text)
+                    self.assertIn('не у всех объектов указана стоимость', text)
+                else:
+                    self.assertIn('не указана', text)
+                    self.assertNotIn('Toyota Camry', text)
+
+        InsuranceRequest.objects.filter(pk=second.pk).update(insured_party='lessor')
+        detail = self.client.get(reverse('insurance_requests:request_detail', args=[first.pk]))
+        self.assertContains(detail, 'У объектов партии разные условия залога')
+        self.assertNotContains(detail, batch_url)
+        self.assertEqual(self.client.get(batch_url).status_code, 302)
+        second.refresh_from_db()
+        self.assertTrue(second.is_pledged_property)
+
     def test_parser_v2_identical_rows_create_single_request_with_multiplicity(self):
         """Three identical rows → one request, source_object_count=3, no batch."""
         self.client.login(username='parser_v2_root', password='pwd')

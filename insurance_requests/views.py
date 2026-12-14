@@ -38,7 +38,9 @@ from .exporters import (
     build_request_export_workbook,
 )
 from .application_export import (
+    DifferentBatchPledgeTerms,
     build_application_filename,
+    compatible_pledge_terms,
     render_application_pdf,
     attachment_disposition,
     kit_filename,
@@ -311,6 +313,8 @@ def _build_common_request_kwargs(request_fields, additional_data, user):
         'lease_end_date': request_fields.get('lease_end_date'),
         # Stage 2.3 — deal / insurance parameters
         'insured_party': request_fields.get('insured_party'),
+        'is_pledged_property': request_fields.get('is_pledged_property', False),
+        'request_insurance_sum_from_insurers': request_fields.get('request_insurance_sum_from_insurers', False),
         'insured_sum_type': request_fields.get('insured_sum_type'),
         'guard_conditions': request_fields.get('guard_conditions'),
         'property_location_right_holder': request_fields.get('property_location_right_holder'),
@@ -394,7 +398,9 @@ def _create_requests_with_splitting(*, request_fields, additional_data, object_k
         if not object_kwargs_list:
             # Объектов не распознано — объект из полей общей формы (описание, состояние, год).
             instance = InsuranceRequest.objects.create(
-                object_description=request_fields['object_description'] or 'Предмет лизинга не указан',
+                object_description=request_fields['object_description'] or (
+                    'Объект страхования не указан' if common['is_pledged_property'] else 'Предмет лизинга не указан'
+                ),
                 condition=request_fields.get('condition') or None,
                 manufacturing_year=request_fields['manufacturing_year'],
                 manual_edits_count=_edit_count_for(1),
@@ -528,6 +534,7 @@ def _render_parser_v2_preview(request, draft_id, draft, preview_form=None, objec
         'confidence': confidence,
         'confidence_percent': int(confidence * 100),
         'original_filename': draft.get('original_filename', ''),
+        'pledge_suggested': 'залог' in draft.get('original_filename', '').casefold(),
         'draft_id': draft_id,
         'parse_result': parse_result,
         'insured_objects': insured_objects,
@@ -1013,12 +1020,16 @@ def request_detail(request, pk):
 
     return render(request, 'insurance_requests/request_detail.html', {
         'request': insurance_request,
-        'insurer_kit': _insurer_kit(request.user, insurance_request, batch_siblings),
+        'insurer_kit': _insurer_kit(
+            request.user, insurance_request,
+            batch_siblings if compatible_pledge_terms(insurance_request, batch_siblings) else [],
+        ),
         'status_form': status_form,
         'batch_siblings': batch_siblings,
         'batch_prev': batch_prev,
         'batch_next': batch_next,
         'batch_total': batch_total,
+        'batch_pledge_terms_differ': not compatible_pledge_terms(insurance_request, batch_siblings),
         'risk_states': risk_request_states(insurance_request),
         'email_update_required': bool(insurance_request.additional_data.get('email_update_required')),
     })
@@ -1131,6 +1142,9 @@ def export_batch_application(request, pk):
         filename = build_application_filename(insurance_request, batch=True)
         if request.GET.get('kit'):  # комплект для страховщика — понятное имя
             filename = kit_filename(insurance_request, 'batch_application')
+    except DifferentBatchPledgeTerms:
+        messages.warning(request, 'У объектов партии разные условия залога. Скачайте PDF каждого объекта отдельно.')
+        return redirect('insurance_requests:request_detail', pk=pk)
     except Exception as exc:
         logger.error(
             "Batch application PDF export failed for request %s by user %s: %s",
@@ -1289,25 +1303,31 @@ def _risk_form_context(insurance_request):
 
 
 @user_required
+@transaction.atomic
 def edit_request(request, pk):
     """Редактирование заявки с улучшенной предзаполнением формы"""
-    insurance_request = get_object_or_404(InsuranceRequest, pk=pk)
+    queryset = InsuranceRequest.objects.select_for_update() if request.method == 'POST' else InsuranceRequest.objects
+    insurance_request = get_object_or_404(queryset, pk=pk)
     
     if request.method == 'POST':
         previous_risks = requested_risks(insurance_request)
+        previous_pledge = insurance_request.pledge_terms
         form = InsuranceRequestForm(request.POST, instance=insurance_request)
         if form.is_valid():
             updated_request = form.save()
-            risks_changed = previous_risks != requested_risks(updated_request)
-            if _sync_email_risk_warning(updated_request, previous_risks) and risks_changed:
+            changed = (
+                previous_risks != requested_risks(updated_request)
+                or previous_pledge != updated_request.pledge_terms
+            )
+            if _sync_email_warning(updated_request, previous_risks) and changed:
                 messages.warning(
                     request,
-                    'Изменились условия запроса страховщикам. Проверьте текст письма и скачайте актуальный шаблон ответа.',
+                    'Изменились условия запроса страховщикам. Проверьте текст письма и скачайте актуальные документы.',
                 )
                 if updated_request.status == 'emails_sent':
                     messages.warning(
                         request,
-                        'По заявке ранее были отправлены запросы страховщикам. При изменении условий необходимо направить актуализированный запрос и новый шаблон ответа.',
+                        'По заявке ранее были отправлены запросы страховщикам. Направьте актуализированное письмо и документы.',
                     )
             
             # Получаем информацию о формате для логирования
@@ -1367,23 +1387,23 @@ def _stored_email_risks(additional_data):
     return {key: bool(snapshot[key]) for key in ('rnpk', 'osvr')}
 
 
-def _sync_email_risk_warning(insurance_request, previous_risks):
-    """Письмо устарело, если запрошенные риски отличаются от снимка, с которым оно сформировано.
-
-    Без снимка отличить стандартный текст от ручной правки нельзя: предупреждение ставится при
-    изменении фактического набора и остаётся, пока сотрудник явно не актуализирует письмо.
-    Возврат к снимку снимает предупреждение и не переписывает текст.
-    """
-    if not insurance_request.email_body:
+def _sync_email_warning(insurance_request, previous_risks):
+    """Сверяет условия с сохранённым письмом, оставляя его текст без изменений."""
+    if not (insurance_request.email_subject or insurance_request.email_body):
         return False
-    current = requested_risks(insurance_request)
+    current_risks = requested_risks(insurance_request)
+    current_pledge = insurance_request.pledge_terms
     additional_data = dict(insurance_request.additional_data or {})
-    snapshot = _stored_email_risks(additional_data)
-    if snapshot is None:
-        stale = bool(additional_data.get('email_update_required')) or previous_risks != current
-    else:
-        stale = snapshot != current
     stored = bool(additional_data.get('email_update_required'))
+    risk_snapshot = _stored_email_risks(additional_data)
+    # Все письма до введения признака залога формировались в обычном режиме.
+    pledge_snapshot = additional_data.get('email_pledge_terms', False)
+    if risk_snapshot is None:
+        # У старых писем без снимка рисков предупреждение может потребовать ручной проверки.
+        risks_stale = stored or previous_risks != current_risks
+    else:
+        risks_stale = risk_snapshot != current_risks
+    stale = risks_stale or pledge_snapshot != current_pledge
     if stale != stored:
         if stale:
             additional_data['email_update_required'] = True
@@ -1394,9 +1414,10 @@ def _sync_email_risk_warning(insurance_request, previous_risks):
     return stale
 
 
-def _mark_email_risks_current(insurance_request):
+def _mark_email_current(insurance_request):
     additional_data = dict(insurance_request.additional_data or {})
     additional_data['email_requested_risks'] = requested_risks(insurance_request)
+    additional_data['email_pledge_terms'] = insurance_request.pledge_terms
     additional_data.pop('email_update_required', None)
     insurance_request.additional_data = additional_data
 
@@ -1413,9 +1434,10 @@ def _generate_email_content(insurance_request, user):
 
 
 @user_required
+@transaction.atomic
 def generate_email(request, pk):
     """Генерация письма для заявки"""
-    insurance_request = get_object_or_404(InsuranceRequest, pk=pk)
+    insurance_request = get_object_or_404(InsuranceRequest.objects.select_for_update(), pk=pk)
     
     if (insurance_request.email_subject or insurance_request.email_body) and request.method != 'POST':
         return render(request, 'insurance_requests/generate_email_confirm.html', {
@@ -1426,7 +1448,7 @@ def generate_email(request, pk):
         email_subject, email_body = _generate_email_content(insurance_request, request.user)
         insurance_request.email_subject = email_subject
         insurance_request.email_body = email_body
-        _mark_email_risks_current(insurance_request)
+        _mark_email_current(insurance_request)
         if insurance_request.status == 'uploaded':
             insurance_request.status = 'email_generated'
         insurance_request.save()
@@ -1468,9 +1490,10 @@ def generate_email(request, pk):
 
 
 @user_required
+@transaction.atomic
 def preview_email(request, pk):
     """Редактирование письма"""
-    insurance_request = get_object_or_404(InsuranceRequest, pk=pk)
+    insurance_request = get_object_or_404(InsuranceRequest.objects.select_for_update(), pk=pk)
     
     if request.method == 'POST':
         form = EmailPreviewForm(request.POST)
@@ -1478,7 +1501,7 @@ def preview_email(request, pk):
             # Обновляем данные письма
             insurance_request.email_subject = form.cleaned_data['email_subject']
             insurance_request.email_body = form.cleaned_data['email_body']
-            _mark_email_risks_current(insurance_request)
+            _mark_email_current(insurance_request)
             insurance_request.save()
             
             # Сохраняем изменения и возвращаемся к заявке
@@ -1490,7 +1513,7 @@ def preview_email(request, pk):
             email_subject, email_body = _generate_email_content(insurance_request, request.user)
             insurance_request.email_subject = email_subject
             insurance_request.email_body = email_body
-            _mark_email_risks_current(insurance_request)
+            _mark_email_current(insurance_request)
             insurance_request.save()
         
         form = EmailPreviewForm(initial={

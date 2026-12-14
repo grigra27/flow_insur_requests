@@ -31,7 +31,11 @@ def polis_base_url():
 
 
 def can_start(summary):
-    return summary.status == 'completed_accepted' and bool(summary.selected_company)
+    return (
+        not summary.request.is_pledged_property
+        and summary.status == 'completed_accepted'
+        and bool(summary.selected_company)
+    )
 
 
 def _offer_rows(offers, variant):
@@ -70,6 +74,8 @@ def _response_extras(summary):
 
 
 def snapshot_and_options(summary):
+    if summary.request.is_pledged_property:
+        raise InactiveAcceptance('Оформление из залогового свода в «Полисах» недоступно.')
     if not can_start(summary):
         raise InactiveAcceptance('Свод больше не акцептован или не выбрана страховая компания.')
     request = summary.request

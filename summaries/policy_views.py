@@ -32,7 +32,10 @@ def in_pilot(user):
 def handoff_context(user, summary):
     if not (settings.FLOW_SERVICE_TOKEN or settings.FLOW_HANDOFF_ENABLED):
         return None
-    return policy_links(summary, allow_start=settings.FLOW_HANDOFF_ENABLED and in_pilot(user))
+    links = policy_links(summary, allow_start=settings.FLOW_HANDOFF_ENABLED and in_pilot(user))
+    if summary.request.is_pledged_property:
+        return {**(links or {}), 'pledged': True}
+    return links
 
 
 def employee_handoff(view):
@@ -70,6 +73,8 @@ def _error(request, summary, message, status):
 @employee_handoff
 def start(request, summary_id):
     summary = get_object_or_404(InsuranceSummary, pk=summary_id)
+    if summary.request.is_pledged_property:
+        return _error(request, summary, 'Оформление из залогового свода в «Полисах» недоступно.', 409)
     if not can_start(summary):
         return _error(request, summary, 'Начать оформление можно из акцептованного свода с выбранной компанией.', 409)
     variants = summary.get_company_available_variants(summary.selected_company)

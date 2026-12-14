@@ -56,6 +56,9 @@
         </div>
         <div class="of-card__body">
             {% if mode == 'add' %}<input type="hidden" name="rows-TOTAL" id="rows-total" value="{{ rows|length }}">{% endif %}
+            {% if summary.request.is_pledged_property and summary.request.source_object_count > 1 %}
+            <p class="form-text of-hint">Укажите страховую сумму и премию за все {{ summary.request.source_object_count }} ед. этой позиции.</p>
+            {% endif %}
             <div class="table-responsive of-years-wrap">
                 <table class="of-years">
                     <thead>

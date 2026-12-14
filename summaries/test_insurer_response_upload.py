@@ -262,3 +262,62 @@ class UploadEndpointsTests(InsurerResponseUploadBase):
         self.assertTrue(result['success'], result)
         self.assertEqual(result['template_version'], 2)
         self.assertEqual(result['response_warnings'], [])
+
+    @override_settings(RESPONSE_TEMPLATE_V2_FOR_ALL=True)
+    def test_pledged_request_without_cost_accepts_distinct_offers_and_exports_both_summaries(self):
+        summary = self.casco_summary
+        request = summary.request
+        request.is_pledged_property = True
+        request.request_insurance_sum_from_insurers = True
+        request.insurance_period = '1 год'
+        request.source_object_count = 3
+        request.save()
+        self.assertIsNone(request.acquisition_cost_value)
+        self.client.force_login(self.superuser)
+        response_template = self.client.get(reverse('insurance_requests:download_response_template', args=[request.pk]))
+        self.assertEqual(response_template.status_code, 200)
+        workbook = load_workbook(BytesIO(response_template.content))
+        self.assertIn('страховые суммы и премии за все 3 ед.', workbook[SHEET_TITLE]['A12'].value)
+        uploaded = self.client.post(
+            reverse('summaries:upload_multiple_company_responses', args=[summary.pk]),
+            {'excel_files': [_upload(_fill(workbook))]},
+        ).json()['results'][0]
+        self.assertTrue(uploaded['success'], uploaded)
+
+        manual_url = reverse('summaries:add_offer', args=[summary.pk])
+        self.assertContains(self.client.get(manual_url), 'за все 3 ед.')
+        manual_data = {
+            'company_name': 'ВСК', 'insurance_year': 1, 'insurance_sum': '1750000',
+            'franchise_1': '0', 'premium_with_franchise_1': '87500', 'payments_per_year_variant_1': 1,
+            'coverage_territory': 'Российская Федерация', 'inspection_status': 'required',
+        }
+        entered = self.client.post(manual_url, manual_data)
+        self.assertEqual(entered.status_code, 302, getattr(entered, 'context_data', None))
+        self.assertEqual(summary.offers.count(), 2)
+        self.assertEqual(summary.offers.get(company_name='Согаз').insurance_sum, Decimal('2000000'))
+        self.assertEqual(summary.offers.get(company_name='ВСК').insurance_sum, Decimal('1750000'))
+        self.assertEqual(self.client.post(manual_url, manual_data).status_code, 200)
+        self.assertEqual(summary.offers.count(), 2)
+
+        for view_name, args in (
+            ('summary_list', []), ('summary_detail', [summary.pk]),
+        ):
+            self.assertContains(self.client.get(reverse(f'summaries:{view_name}', args=args)), 'Залог к ДФА')
+        for version in ('client', 'full'):
+            with self.subTest(version=version):
+                result = self.client.get(reverse('summaries:generate_summary_file_v2', args=[summary.pk, version]))
+                self.assertEqual(result.status_code, 200)
+                self.assertIn('_zalog_', result['Content-Disposition'])
+                book = load_workbook(BytesIO(result.content), data_only=True)
+                sheet = book['Свод']
+                self.assertIn('Залог к ДФА', sheet['B4'].value)
+                self.assertIn('Страховые суммы и премии за все 3 ед.', sheet['B5'].value)
+                sums_and_rates = {row[3]: row[5] for row in sheet.iter_rows(min_row=11, values_only=True) if row[3]}
+                self.assertEqual(set(sums_and_rates), {1750000, 2000000})
+                self.assertAlmostEqual(sums_and_rates[1750000], 0.05)
+                self.assertAlmostEqual(sums_and_rates[2000000], 0.04)
+                if version == 'full':
+                    tech = book['Параметры запроса']
+                    labels = {row[0].value for row in tech.rows}
+                    self.assertTrue({'Залог к ДФА', 'Участники страхования', 'Объект страхования'} <= labels)
+                    self.assertNotIn('Предмет лизинга', labels)

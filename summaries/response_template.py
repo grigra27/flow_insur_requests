@@ -391,6 +391,10 @@ def _write_request_strip(ws, row: int, request) -> None:
         parts = [f"Запрос {request.dfa_number}" if getattr(request, 'dfa_number', '') else "Запрос",
                  getattr(request, 'insurance_type', '') or '',
                  getattr(request, 'object_summary', '') or '']
+        if getattr(request, 'is_pledged_property', False):
+            parts[0] = request.dfa_display
+            if (request.source_object_count or 1) > 1:
+                parts.append(f'страховые суммы и премии за все {request.source_object_count} ед.')
         route = transport_route(request) if getattr(request, 'has_transportation', False) else ''
         if route:
             parts.append(f"перевозка: {route}")

@@ -52,6 +52,9 @@
                         {% endif %}
                     </div>
                 </div>
+                {% if summary.request.is_pledged_property and summary.request.source_object_count > 1 %}
+                <p class="text-muted small">Страховые суммы и премии по каждому предложению указаны за все {{ summary.request.source_object_count }} ед. этой позиции.</p>
+                {% endif %}
                 <dl class="sd-kv">
                     <div><dt>Филиал</dt><dd>{% if summary.branch %}{{ summary.branch|branch_badge }}{% else %}Не указан{% endif %}</dd></div>
                     <div><dt>Тип страхования</dt><dd>{{ summary.request.insurance_type }}</dd></div>

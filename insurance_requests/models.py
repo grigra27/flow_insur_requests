@@ -10,6 +10,7 @@ import json
 import pytz
 
 from core.business_time import response_deadline
+from core.constants import ALLIANCE_LEASING_NAME
 
 from .object_catalog import OBJECT_CLASSES, classify_request
 
@@ -401,6 +402,10 @@ class InsuranceRequest(models.Model):
         null=True,
         verbose_name='Страхователь',
     )
+    is_pledged_property = models.BooleanField(default=False, verbose_name='Залоговое имущество')
+    request_insurance_sum_from_insurers = models.BooleanField(
+        default=False, verbose_name='Запросить страховую сумму у страховщиков',
+    )
     insured_sum_type = models.CharField(
         max_length=15,
         choices=INSURED_SUM_TYPE_CHOICES,
@@ -438,16 +443,38 @@ class InsuranceRequest(models.Model):
             models.Index(fields=['created_at']),
         ]
     
-    def get_display_name(self):
-        """Возвращает отображаемое название заявки с использованием номера ДФА.
-
-        Для заявок партии (item_count > 1) добавляет суффикс «объект K из N»,
-        чтобы оператор различал сёстры одной загрузки.
-        """
+    @property
+    def dfa_display(self):
         if self.dfa_number and self.dfa_number.strip() and self.dfa_number != 'Номер ДФА не указан':
             base = self.dfa_number
         else:
             base = f"#{self.id}"
+        return f'Залог к ДФА {base}' if self.is_pledged_property else base
+
+    @property
+    def pledge_beneficiary(self):
+        return ALLIANCE_LEASING_NAME
+
+    @property
+    def pledge_policyholder(self):
+        return self.pledge_beneficiary if self.insured_party == 'lessor' else self.client_name
+
+    @property
+    def pledge_terms(self):
+        if not self.is_pledged_property:
+            return False
+        return {
+            'dfa': self.dfa_number,
+            'owner': self.client_name,
+            'insured_party': self.insured_party or 'lessee',
+            'request_sum': self.request_insurance_sum_from_insurers,
+            'period': self.insurance_period or '',
+            'lease_term': self.lease_term_display,
+        }
+
+    def get_display_name(self):
+        """Добавляет номер объекта партии к отображаемому обозначению ДФА."""
+        base = self.dfa_display
         if self.item_count and self.item_count > 1 and self.item_no:
             return f"{base} / объект {self.item_no} из {self.item_count}"
         return base
@@ -732,7 +759,10 @@ class InsuranceRequest(models.Model):
         parts = [part.strip() for part in [self.brand or '', self.model or ''] if part and part.strip()]
         if parts:
             return ' '.join(parts)
-        return (self.object_description or '').strip()
+        description = (self.object_description or '').strip()
+        if description == 'Предмет лизинга не указан' and self.is_pledged_property:
+            return 'Объект страхования не указан'
+        return description
 
     @property
     def condition_label(self):
@@ -767,13 +797,7 @@ class InsuranceRequest(models.Model):
     def _object_summary(self, *, include_source_object_count):
         has_object_source = self.has_structured_object_data or bool((self.object_description or '').strip())
         if has_object_source:
-            base_name = ' '.join(
-                part.strip()
-                for part in [self.brand or '', self.model or '']
-                if part and part.strip()
-            )
-            if not base_name:
-                base_name = (self.object_description or '').strip()
+            base_name = self.object_display_name
 
             parts = []
             if base_name:
@@ -789,6 +813,8 @@ class InsuranceRequest(models.Model):
 
             acquisition_cost = self.acquisition_cost_display
             if acquisition_cost:
+                if self.is_pledged_property:
+                    acquisition_cost = f'стоимость за ед. {acquisition_cost}'
                 parts.append(acquisition_cost)
 
             if include_source_object_count and (self.source_object_count or 0) > 1:
@@ -964,6 +990,11 @@ class InsuranceRequest(models.Model):
             'object_summary': self.object_summary,
             'object_description': self.object_description,
             'dfa_number': self.dfa_number,
+            'is_pledged_property': self.is_pledged_property,
+            'insured_party': self.insured_party,
+            'request_insurance_sum_from_insurers': (
+                self.is_pledged_property and self.request_insurance_sum_from_insurers
+            ),
             'branch': self.branch,
             'franchise_type': self.franchise_type,
             'franchise_variants': self.franchise_variants,

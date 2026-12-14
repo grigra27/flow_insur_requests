@@ -286,11 +286,13 @@ class SummaryExportV2Service(SummaryDataService):
         year = (request.manufacturing_year or '').strip()
         if year and year not in object_text and f'{year} г.' not in object_text:
             object_text = f'{object_text}, {year}' if object_text else year
+        if request.is_pledged_property and (request.source_object_count or 1) > 1:
+            object_text = f'{object_text}\nСтраховые суммы и премии за все {request.source_object_count} ед.'
 
         rows = [
-            ('Заявка №', request.dfa_number),
+            ('Заявка №', request.dfa_display if request.is_pledged_property else request.dfa_number),
             ('Объект страхования', object_text),
-            ('Лизингополучатель', request.client_name),
+            ('Клиент / собственник' if request.is_pledged_property else 'Лизингополучатель', request.client_name),
             ('Цели использования', request.usage_purposes or ''),
         ]
         if (summary.notes or '').strip():  # пустое примечание не показываем — строка остаётся пустой
@@ -758,16 +760,17 @@ class SummaryExportV2Service(SummaryDataService):
         parameters = [(item['label'], item['value']) for row in ctx['tile_rows'] for item in row if item]
         parameters += list(ctx['long_rows'])
 
+        pledged = request.is_pledged_property
         return [(title, rows) for title, rows in (
             ('Заявка', keep([
-                ('Номер ДФА', strip.get('Номер ДФА')),
+                ('Залог к ДФА' if pledged else 'Номер ДФА', request.dfa_number),
                 ('Филиал', strip.get('Филиал')),
                 ('Дата подачи', strip.get('Дата подачи')),
                 ('Объект в партии', ctx['batch_label']),
                 ('Менеджер лизинговой компании', request.manager_name),
             ])),
-            ('Лизингополучатель', keep(ctx['insured_rows'])),
-            ('Предмет лизинга', keep(object_rows)),
+            ('Участники страхования' if pledged else 'Лизингополучатель', keep(ctx['insured_rows'])),
+            ('Объект страхования' if pledged else 'Предмет лизинга', keep(object_rows)),
             ('Условия страхования', keep([
                 *terms,
                 ('Запрашиваемые риски', self._get_insurance_description_for_tech_info(request)),
@@ -813,4 +816,6 @@ class SummaryExportV2Service(SummaryDataService):
 def build_filename(summary: InsuranceSummary, is_client_version: bool) -> str:
     digits = re.sub(r'[^\d]', '', summary.request.dfa_number or '') or str(summary.pk)
     prefix = 'client_svod_v2' if is_client_version else 'full_svod_v2'
+    if summary.request.is_pledged_property:
+        prefix += '_zalog'
     return f'{prefix}_{digits}_{date.today():%d_%m_%Y}.xlsx'

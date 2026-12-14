@@ -82,7 +82,8 @@ def download_response_template_v2(request, summary_id=None):
     else:
         summary = get_object_or_404(InsuranceSummary.objects.select_related('request'), pk=summary_id)
         digits = re.sub(r'[^\d]', '', summary.request.dfa_number or '') or str(summary.pk)
-        content, filename = build_v2(summary.request, summary.pk), f'otvet_strahovshika_v2_{digits}.xlsx'
+        kind = 'zalog_' if summary.request.is_pledged_property else ''
+        content, filename = build_v2(summary.request, summary.pk), f'otvet_strahovshika_v2_{kind}{digits}.xlsx'
     logger.info(f"Response template V2 downloaded: summary={summary_id}, user={request.user.username}")
     response = HttpResponse(content, content_type=EXCEL_CONTENT_TYPE)
     response['Content-Disposition'] = f'attachment; filename="{filename}"'
