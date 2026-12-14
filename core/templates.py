@@ -172,11 +172,12 @@ ${lease_term_text}
             .replace('на площадке ЛП', 'на площадке клиента')
         )
         client = data.get('client_name') or 'не указан'
+        owner = data.get('pledge_owner_name') or client
         dfa = data.get('dfa_number') or 'не указан'
         holder = ALLIANCE_LEASING_NAME if data.get('insured_party') == 'lessor' else client
         lines = [
-            f'{ALLIANCE_LEASING_NAME} принимает в залог имущество {client} в обеспечение договора лизинга {dfa}.',
-            f'Собственник — {client}.',
+            f'{ALLIANCE_LEASING_NAME} планирует принять указанное имущество в залог в обеспечение договора лизинга {dfa}.',
+            f'Собственник на начало страхования — {owner}.',
             f'Страхователь — {holder}.',
             f'Выгодоприобретатель — {ALLIANCE_LEASING_NAME}.',
         ]

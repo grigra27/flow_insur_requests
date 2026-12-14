@@ -23,6 +23,8 @@ class RiskRequestMode(models.TextChoices):
 
 class InsuranceRequest(models.Model):
     """Модель страховой заявки"""
+
+    PLEDGE_OWNER_KEY = 'pledge_owner_name'
     
     STATUS_CHOICES = [
         ('uploaded', 'Загружено'),
@@ -456,6 +458,14 @@ class InsuranceRequest(models.Model):
         return ALLIANCE_LEASING_NAME
 
     @property
+    def pledge_owner_override(self):
+        return (self.additional_data or {}).get(self.PLEDGE_OWNER_KEY, '')
+
+    @property
+    def pledge_owner(self):
+        return self.pledge_owner_override or self.client_name
+
+    @property
     def pledge_policyholder(self):
         return self.pledge_beneficiary if self.insured_party == 'lessor' else self.client_name
 
@@ -465,7 +475,8 @@ class InsuranceRequest(models.Model):
             return False
         return {
             'dfa': self.dfa_number,
-            'owner': self.client_name,
+            'client': self.client_name,
+            'owner': self.pledge_owner,
             'insured_party': self.insured_party or 'lessee',
             'request_sum': self.request_insurance_sum_from_insurers,
             'period': self.insurance_period or '',
@@ -992,6 +1003,7 @@ class InsuranceRequest(models.Model):
             'dfa_number': self.dfa_number,
             'is_pledged_property': self.is_pledged_property,
             'insured_party': self.insured_party,
+            'pledge_owner_name': self.pledge_owner if self.is_pledged_property else '',
             'request_insurance_sum_from_insurers': (
                 self.is_pledged_property and self.request_insurance_sum_from_insurers
             ),

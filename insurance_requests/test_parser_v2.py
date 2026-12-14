@@ -1856,7 +1856,10 @@ class ParserV2UploadTests(TestCase):
         self.assertContains(preview, 'В имени файла указано «залог»')
         self.assertFalse(preview.context['form']['is_pledged_property'].value())
         data = self._post_data_from_preview(preview)
-        data.update(dfa_number='ТС-10001', is_pledged_property='on', request_insurance_sum_from_insurers='on')
+        data.update(
+            dfa_number='ТС-10001', is_pledged_property='on', request_insurance_sum_from_insurers='on',
+            pledge_owner_name='Уточняется',
+        )
 
         created = self.client.post(upload_url, data)
         self.assertEqual(created.status_code, 302)
@@ -1869,8 +1872,11 @@ class ParserV2UploadTests(TestCase):
             self.assertEqual(item.insured_party, 'lessee')
             self.assertTrue(item.is_pledged_property)
             self.assertTrue(item.request_insurance_sum_from_insurers)
+            self.assertEqual(item.pledge_owner, 'Уточняется')
             self.assertEqual(item.insurance_period, '1 год')
-        self.assertContains(self.client.get(reverse('insurance_requests:request_list')), 'Залог к ДФА ТС-10001')
+        listing = self.client.get(reverse('insurance_requests:request_list'))
+        self.assertContains(listing, 'Залог к ДФА ТС-10001')
+        self.assertContains(listing, 'bi-shield-lock', count=2)
 
         single_url = reverse('insurance_requests:export_request_application', args=[first.pk])
         batch_url = reverse('insurance_requests:export_batch_application', args=[first.pk])
@@ -1886,6 +1892,7 @@ class ParserV2UploadTests(TestCase):
                 self.assertIn('Лизинг', text)
                 self.assertIn('Срок страхования 1 год', text)
                 self.assertIn('По предложению страховщика', text)
+                self.assertIn('Собственник на начало страхования Уточняется', text)
                 self.assertIn('LADA Largus', text)
                 if url == batch_url:
                     self.assertIn('Toyota Camry', text)

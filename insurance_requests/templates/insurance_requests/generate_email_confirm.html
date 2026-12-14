@@ -5,20 +5,42 @@
 {% block content %}
 <div class="container py-4">
     <div class="row justify-content-center">
-        <div class="col-lg-7">
+        <div class="{% if compare_pledge %}col-lg-11{% else %}col-lg-7{% endif %}">
             <div class="card">
                 <div class="card-header"><h5 class="mb-0">Актуализировать стандартное письмо?</h5></div>
                 <div class="card-body">
-                    <p>Для заявки <b>{{ request.get_display_name }}</b> будет сформирован новый текст с учётом текущих условий запроса РНПК и ОСВР.</p>
+                    <p>Для заявки <b>{{ request.get_display_name }}</b> будет сформирован новый текст с учётом текущих условий.</p>
                     <div class="alert alert-warning">
                         <i class="bi bi-exclamation-triangle"></i>
                         Текущие тема и текст письма, включая ручные правки, будут заменены. Скачайте актуальный шаблон ответа после актуализации.
                     </div>
                     {% if request.status == 'emails_sent' %}
-                    <div class="alert alert-danger">По заявке ранее были отправлены запросы страховщикам. При изменении условий необходимо направить актуализированный запрос и новый шаблон ответа. Статус заявки не изменится.</div>
+                    <div class="alert alert-danger">По заявке ранее были отправлены запросы страховщикам. Направьте актуализированное письмо и документы.</div>
                     {% endif %}
-                    <form method="post" class="d-flex gap-2 justify-content-end">
+                    {% if stale_confirmation %}
+                    <div class="alert alert-warning">Заявка или письмо изменились после открытия страницы. Проверьте актуальные версии перед заменой.</div>
+                    {% endif %}
+                    {% if compare_pledge %}
+                    <p>Скопируйте нужные уточнения из сохранённого письма или перенесите изменения вручную через редактор.</p>
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-6">
+                            <h6>Сохранённое письмо</h6>
+                            <p class="mb-1"><b>{{ request.email_subject }}</b></p>
+                            <pre class="border rounded p-3" style="white-space: pre-wrap; max-height: 28rem; overflow: auto;">{{ request.email_body }}</pre>
+                        </div>
+                        <div class="col-md-6">
+                            <h6>Новый стандартный текст</h6>
+                            <p class="mb-1"><b>{{ draft_subject }}</b></p>
+                            <pre class="border rounded p-3" style="white-space: pre-wrap; max-height: 28rem; overflow: auto;">{{ draft_body }}</pre>
+                        </div>
+                    </div>
+                    {% endif %}
+                    <form method="post" class="d-flex flex-wrap gap-2 justify-content-end">
                         {% csrf_token %}
+                        {% if compare_pledge %}
+                        <input type="hidden" name="confirmed_revision" value="{{ confirmed_revision }}">
+                        <a href="{% url 'insurance_requests:preview_email' request.pk %}" class="btn btn-outline-primary">Открыть редактор письма</a>
+                        {% endif %}
                         <a href="{% url 'insurance_requests:request_detail' request.pk %}" class="btn btn-outline-secondary">Отмена</a>
                         <button type="submit" class="btn btn-primary"><i class="bi bi-arrow-repeat"></i> Заменить на актуальное письмо</button>
                     </form>

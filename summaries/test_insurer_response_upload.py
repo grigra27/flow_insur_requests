@@ -302,7 +302,9 @@ class UploadEndpointsTests(InsurerResponseUploadBase):
         for view_name, args in (
             ('summary_list', []), ('summary_detail', [summary.pk]),
         ):
-            self.assertContains(self.client.get(reverse(f'summaries:{view_name}', args=args)), 'Залог к ДФА')
+            listing = self.client.get(reverse(f'summaries:{view_name}', args=args))
+            self.assertContains(listing, 'Залог к ДФА')
+            self.assertContains(listing, 'bi-shield-lock')
         for version in ('client', 'full'):
             with self.subTest(version=version):
                 result = self.client.get(reverse('summaries:generate_summary_file_v2', args=[summary.pk, version]))
@@ -311,6 +313,7 @@ class UploadEndpointsTests(InsurerResponseUploadBase):
                 book = load_workbook(BytesIO(result.content), data_only=True)
                 sheet = book['Свод']
                 self.assertIn('Залог к ДФА', sheet['B4'].value)
+                self.assertEqual(sheet['B4'].fill.fgColor.rgb, '00FFF2DC')
                 self.assertIn('Страховые суммы и премии за все 3 ед.', sheet['B5'].value)
                 sums_and_rates = {row[3]: row[5] for row in sheet.iter_rows(min_row=11, values_only=True) if row[3]}
                 self.assertEqual(set(sums_and_rates), {1750000, 2000000})

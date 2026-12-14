@@ -105,13 +105,18 @@
                     class="summary-row{% if req.source_batch_id %} summary-row--batch{% endif %}{% if summary.status == 'sent' %} sl-row--waiting{% endif %}">
                     <td class="sl-cell-number">
                         <div class="sl-number-line">
-                            <a class="sl-number" href="{% url 'summaries:summary_detail' summary.pk %}">
-                                {% if req.item_count and req.item_count > 1 %}
+                            <a class="sl-number" href="{% url 'summaries:summary_detail' summary.pk %}"{% if req.is_pledged_property %} title="{{ req.get_display_name }}"{% endif %}>
+                                {% if req.is_pledged_property %}
+                                    {{ req.dfa_number }}
+                                {% elif req.item_count and req.item_count > 1 %}
                                     {{ req.dfa_display }}
                                 {% else %}
                                     {{ req.get_display_name }}
                                 {% endif %}
                             </a>
+                            {% if req.is_pledged_property %}
+                                {% include "insurance_requests/includes/_pledge_badge.html" %}
+                            {% endif %}
                             {% if req.item_count and req.item_count > 1 %}
                                 <span class="badge summary-list-badge summary-list-badge--batch"
                                       title="Партия из {{ req.item_count }} заявок. Этот свод относится к объекту {{ req.item_no }} из {{ req.item_count }}.">

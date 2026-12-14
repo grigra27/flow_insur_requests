@@ -21,7 +21,7 @@ class PledgeEmailTests(SimpleTestCase):
         data = {**request.to_dict(), 'response_template_v2': True}
         body = generator.generate_email_body(data)
         regular_data = {key: value for key, value in data.items() if key not in {
-            'is_pledged_property', 'insured_party', 'request_insurance_sum_from_insurers',
+            'is_pledged_property', 'insured_party', 'request_insurance_sum_from_insurers', 'pledge_owner_name',
         }}
         self.assertEqual(body, generator.generate_email_body(regular_data))
         self.assertIn('предмета лизинга', body)
@@ -53,10 +53,10 @@ class PledgeEmailTests(SimpleTestCase):
                 self.assertEqual(
                     generator.generate_subject(data), 'заявка — залог к ТС-10001 — Москва — Учебный экскаватор — 1 год',
                 )
-                self.assertLess(body.index('добрый день!'), body.index('принимает в залог'))
-                self.assertLess(body.index('принимает в залог'), body.index('Высылаем заявку'))
+                self.assertLess(body.index('добрый день!'), body.index('планирует принять'))
+                self.assertLess(body.index('планирует принять'), body.index('Высылаем заявку'))
                 self.assertIn('в обеспечение договора лизинга ТС-10001', body)
-                self.assertIn(f'Собственник — {request.client_name}.', body)
+                self.assertIn(f'Собственник на начало страхования — {request.client_name}.', body)
                 self.assertIn(f'Страхователь — {policyholder}.', body)
                 self.assertIn(f'Выгодоприобретатель — {ALLIANCE_LEASING_NAME}.', body)
                 self.assertEqual('готова принять указанное имущество на страхование' in body, request_sum)

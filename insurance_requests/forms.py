@@ -227,6 +227,14 @@ class FranchiseAmountsField(forms.CharField):
 class PledgeFieldsMixin:
     pledge_beneficiary = ALLIANCE_LEASING_NAME
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['pledge_owner_name'] = forms.CharField(
+            label='Собственник на начало страхования', required=False, max_length=255,
+            widget=forms.TextInput(attrs={'class': 'form-control'}),
+            help_text='Если право собственности к началу страхования пока не подтверждено, можно указать «Уточняется».',
+        )
+
     def clean(self):
         cleaned = super().clean()
         if not cleaned.get('is_pledged_property'):
@@ -488,6 +496,7 @@ class ParserV2PreviewForm(PledgeFieldsMixin, forms.Form):
             'insured_party': insured_party,
             'is_pledged_property': cleaned['is_pledged_property'],
             'request_insurance_sum_from_insurers': cleaned['request_insurance_sum_from_insurers'],
+            'pledge_owner_name': cleaned['pledge_owner_name'] if cleaned['is_pledged_property'] else '',
             'insured_sum_type': insured_sum_type,
             'guard_conditions': cleaned.get('guard_conditions') or None,
             'property_location_right_holder': plrh,
@@ -914,6 +923,7 @@ class InsuranceRequestForm(PledgeFieldsMixin, forms.ModelForm):
     
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self.initial.setdefault('pledge_owner_name', self.instance.pledge_owner_override)
         
         # Добавляем help text для поля периода страхования
         self.fields['insurance_period'].help_text = 'Выберите необходимый период страхования'
@@ -1141,6 +1151,14 @@ class InsuranceRequestForm(PledgeFieldsMixin, forms.ModelForm):
     def save(self, commit=True):
         """Сохранение формы"""
         instance = super().save(commit=False)
+        if instance.is_pledged_property:
+            owner = self.cleaned_data['pledge_owner_name']
+            additional_data = dict(instance.additional_data or {})
+            if owner:
+                additional_data[InsuranceRequest.PLEDGE_OWNER_KEY] = owner
+            else:
+                additional_data.pop(InsuranceRequest.PLEDGE_OWNER_KEY, None)
+            instance.additional_data = additional_data
         
         # Сохраняем выбранный период страхования
         insurance_period = self.cleaned_data.get('insurance_period')

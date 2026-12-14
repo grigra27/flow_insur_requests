@@ -139,7 +139,7 @@ def _insured_rows(r):
     if r.is_pledged_property:
         parties = [
             ('Клиент', _text(r.client_name)),
-            ('Собственник', _text(r.client_name)),
+            ('Собственник на начало страхования', _text(r.pledge_owner)),
             ('Страхователь', _text(r.pledge_policyholder)),
             ('Выгодоприобретатель', r.pledge_beneficiary),
         ]

@@ -378,6 +378,8 @@ def _create_requests_with_splitting(*, request_fields, additional_data, object_k
     in storage is removed once after the loop.
     """
     common = _build_common_request_kwargs(request_fields, additional_data, user)
+    if owner := request_fields.get('pledge_owner_name'):
+        common['additional_data'] = {**additional_data, InsuranceRequest.PLEDGE_OWNER_KEY: owner}
     created: list = []
 
     # Per-request manual-edit count = common field edits + this sibling's
@@ -1439,13 +1441,26 @@ def generate_email(request, pk):
     """Генерация письма для заявки"""
     insurance_request = get_object_or_404(InsuranceRequest.objects.select_for_update(), pk=pk)
     
-    if (insurance_request.email_subject or insurance_request.email_body) and request.method != 'POST':
-        return render(request, 'insurance_requests/generate_email_confirm.html', {
-            'request': insurance_request,
-        })
-
     try:
         email_subject, email_body = _generate_email_content(insurance_request, request.user)
+        if insurance_request.email_subject or insurance_request.email_body:
+            compare_pledge = insurance_request.is_pledged_property or bool(
+                (insurance_request.additional_data or {}).get('email_pledge_terms')
+            )
+            revision = insurance_request.updated_at.isoformat()
+            stale_confirmation = (
+                request.method == 'POST' and compare_pledge
+                and request.POST.get('confirmed_revision') != revision
+            )
+            if request.method != 'POST' or stale_confirmation:
+                return render(request, 'insurance_requests/generate_email_confirm.html', {
+                    'request': insurance_request,
+                    'compare_pledge': compare_pledge,
+                    'confirmed_revision': revision,
+                    'stale_confirmation': stale_confirmation,
+                    'draft_subject': email_subject,
+                    'draft_body': email_body,
+                }, status=409 if stale_confirmation else 200)
         insurance_request.email_subject = email_subject
         insurance_request.email_body = email_body
         _mark_email_current(insurance_request)

@@ -3,6 +3,7 @@
     const form = section.closest('form');
     const pledge = form.elements.is_pledged_property;
     const requestSum = form.elements.request_insurance_sum_from_insurers;
+    const ownerOverride = form.elements.pledge_owner_name;
     const party = form.elements.insured_party;
     const client = form.elements.client_name;
     const details = document.getElementById('rf-pledge-details');
@@ -18,15 +19,18 @@
     function updateDetails() {
         details.classList.toggle('d-none', !pledge.checked);
         requestSum.disabled = !pledge.checked;
+        ownerOverride.disabled = !pledge.checked;
         title.textContent = pledge.checked ? 'Реквизиты клиента' : 'Реквизиты страхователя';
         for (const option of party.options) {
             if (pledge.checked && option.value) {
-                option.text = option.value === 'lessee' ? 'Клиент (собственник)' : section.dataset.beneficiary;
+                option.text = option.value === 'lessee' ? 'Клиент' : section.dataset.beneficiary;
             } else {
                 option.text = originalLabels.get(option.value);
             }
         }
-        owner.textContent = client.value.trim() || 'клиент';
+        const clientName = client.value.trim() || 'клиент';
+        owner.textContent = clientName;
+        ownerOverride.placeholder = clientName;
     }
 
     pledge.addEventListener('change', () => {

@@ -12,6 +12,9 @@
         <div class="sd-head__title-row">
             <h1 class="sd-title">{{ summary.request.get_display_name }}</h1>
             <span class="sd-status sd-status--{{ summary.status }}">{{ summary.get_status_display }}</span>
+            {% if summary.request.is_pledged_property %}
+                {% include "insurance_requests/includes/_pledge_badge.html" %}
+            {% endif %}
         </div>
         <div class="sd-head__sub">
             <b>{{ summary.request.client_name }}</b>{% with object_summary=summary.request.object_summary_without_source_count %}{% if object_summary %} · {{ object_summary }}{% endif %}{% endwith %}
