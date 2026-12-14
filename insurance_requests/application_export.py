@@ -135,8 +135,15 @@ def _insured_rows(r):
     postal = _text(r.postal_address)
     if postal and postal == _text(r.legal_address):
         postal = 'совпадает с юридическим'
-    return _rows([
-        ('Наименование', _text(r.client_name)),
+    parties = [('Наименование', _text(r.client_name))]
+    if r.is_pledged_property:
+        parties = [
+            ('Клиент', _text(r.client_name)),
+            ('Собственник', _text(r.client_name)),
+            ('Страхователь', _text(r.pledge_policyholder)),
+            ('Выгодоприобретатель', r.pledge_beneficiary),
+        ]
+    return _rows([*parties,
         ('ИНН', _text(r.inn)),
         ('Дата рождения (ИП)', _date(r.birth_date)),
         ('Юридический адрес', _text(r.legal_address)),
@@ -183,15 +190,19 @@ def _object_facts(r):
 
 
 def _terms_rows(r):
+    insurance_sum = _display(r, 'insured_sum_type')
+    if r.is_pledged_property and r.request_insurance_sum_from_insurers:
+        determination = 'По предложению страховщика'
+        insurance_sum = f'{determination} · {insurance_sum}' if insurance_sum else determination
     return _rows([
         ('Тип страхования', _capitalize(_text(r.insurance_type))),
-        ('Срок страхования', _capitalize(_text(r.insurance_period))),
+        ('Срок страхования', _capitalize(_text(r.insurance_period)) or ('Не указан' if r.is_pledged_property else None)),
         ('Договор лизинга', _text(r.lease_term_display)),
         ('Территория', _text(r.insurance_territory)),
         ('Франшиза', _franchise(r)),
         ('Уплата премии', _premium(r)),
-        ('Страхователь', _display(r, 'insured_party')),
-        ('Страховая сумма', _display(r, 'insured_sum_type')),
+        ('Страхователь', None if r.is_pledged_property else _display(r, 'insured_party')),
+        ('Страховая сумма', insurance_sum),
         ('Банк-кредитор', _text(r.creditor_bank)),
         ('Место расположения', _display(r, 'property_location_right_holder')),
     ])
@@ -267,7 +278,7 @@ def build_application_context(insurance_request) -> dict:
     quantity = max(r.source_object_count or 1, 1)
     # Старый загрузчик (до июня 2026) не разбирал стоимость и характеристики объекта —
     # честно говорим об этом вместо «не указана» (решение по отзыву сотрудников 2026-10-01).
-    legacy = not r.is_parser_v2
+    legacy = not r.is_parser_v2 and not r.is_pledged_property
     cost = _money(r.acquisition_cost_value, r.acquisition_cost_currency)
     cost_known = bool(cost)
     if not cost:
@@ -283,7 +294,7 @@ def build_application_context(insurance_request) -> dict:
         'client_name': _text(r.client_name),
         'batch_label': f'объект {r.item_no} из {r.item_count} по ДФА' if (r.item_count or 0) > 1 else None,
         'strip': _rows([
-            ('Номер ДФА', _text(r.dfa_number)),
+            ('Связанный ДФА' if r.is_pledged_property else 'Номер ДФА', _text(r.dfa_number)),
             ('Филиал', _text(r.branch)),
             # «Новая сделка / пролонгация» страховщику не нужна (решение 2026-10-02); на её месте —
             # срок договора лизинга: именно на него считается «на весь срок лизинга».
@@ -331,6 +342,15 @@ def batch_members(insurance_request) -> list:
     return members or [insurance_request]
 
 
+def compatible_pledge_terms(insurance_request, members):
+    terms = insurance_request.pledge_terms
+    return all(member.pledge_terms == terms for member in members)
+
+
+class DifferentBatchPledgeTerms(ValueError):
+    pass
+
+
 def build_batch_application_context(insurance_request) -> dict:
     """Контекст PDF «на всю партию»: общие данные — как у обычной заявки, объекты — таблицей.
 
@@ -339,6 +359,8 @@ def build_batch_application_context(insurance_request) -> dict:
     по-прежнему отдельные на каждый объект.
     """
     members = batch_members(insurance_request)
+    if not compatible_pledge_terms(insurance_request, members):
+        raise DifferentBatchPledgeTerms('У объектов партии различаются условия залога.')
     context = build_application_context(insurance_request)
 
     rows, units, total, currencies, total_known = [], 0, Decimal('0'), set(), True
@@ -397,7 +419,10 @@ def kit_filename(insurance_request, kind: str) -> str:
 
     kind: 'application' — заявка PDF, 'batch_application' — PDF на партию, 'response' — шаблон ответа.
     """
-    dfa = (insurance_request.dfa_number or f'заявка {insurance_request.pk}').replace('/', '-').replace('\\', '-')
+    dfa = (
+        insurance_request.dfa_display if insurance_request.is_pledged_property
+        else insurance_request.dfa_number or f'заявка {insurance_request.pk}'
+    ).replace('/', '-').replace('\\', '-')
     if kind == 'application':
         return f'Заявка — {dfa}.pdf'
     if kind == 'batch_application':
@@ -418,6 +443,8 @@ def attachment_disposition(filename: str) -> str:
 
 def build_application_filename(insurance_request, batch: bool = False) -> str:
     base_name = insurance_request.dfa_number or f'request_{insurance_request.pk}'
+    if insurance_request.is_pledged_property:
+        base_name = insurance_request.dfa_display
     safe_name = get_valid_filename(base_name) or f'request_{insurance_request.pk}'
     safe_name = safe_name[:80]
     timestamp = timezone.localtime(timezone.now(), MOSCOW_TZ).strftime('%Y%m%d_%H%M')

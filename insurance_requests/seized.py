@@ -16,11 +16,13 @@ from __future__ import annotations
 
 from typing import Any, Dict
 
+from core.constants import ALLIANCE_LEASING_NAME
+
 SEIZED_MARKER = 'изъят'
 DFA_SUFFIX = 'Изъятое'
 
 PRESET: Dict[str, Any] = {
-    'client_name': 'ЗАО "Альянс-Лизинг"',
+    'client_name': ALLIANCE_LEASING_NAME,
     'inn': '7825496985',
     'insured_party': 'lessor',
     'insurance_type': 'страхование имущества',

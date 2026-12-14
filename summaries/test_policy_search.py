@@ -69,6 +69,20 @@ class PolicySearchTests(TestCase):
         self.assertEqual([row['summary_id'] for row in result], [eligible.pk])
         self.assertFalse(eligible.offers.exists())
 
+    def test_pledged_summary_is_excluded_from_all_policy_search_paths(self):
+        ordinary = self.source(dfa='ТС-12345/1')
+        pledged = self.source(dfa='ТС-12345/1', is_pledged_property=True)
+        for params in (
+            {'dfa': 'ТС-12345/1', 'inn': '1234567890'},
+            {'q': 'ТС-12345/1', 'summary_ids': str(pledged.pk)},
+            {'summary_ids': str(pledged.pk)},
+        ):
+            with self.subTest(params=params):
+                rows = self.find(**params)['results']
+                self.assertEqual(
+                    [row['summary_id'] for row in rows], [ordinary.pk] if len(params) > 1 else [],
+                )
+
     def test_structural_matching_preserves_suffix_boundaries_and_leading_zeroes(self):
         full = self.source('ТС-12345/1')
         exact = self.source('12345-1')

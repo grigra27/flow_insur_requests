@@ -77,6 +77,26 @@ class PolicyHandoffTests(TestCase):
         self.user.groups.remove(pilot)
         self.assertEqual(self.exchange(pending, **self.auth).status_code, 403)
 
+    @patch('summaries.services.policy_handoff.requests.get')
+    def test_pledge_blocks_new_handoff_but_keeps_existing_registry_links(self, get):
+        code = self.code()
+        InsuranceRequest.objects.filter(pk=self.req.pk).update(is_pledged_property=True)
+        self.assertEqual(self.client.post(self.start).status_code, 409)
+        self.assertEqual(self.client.get(self.variant).status_code, 409)
+        self.assertEqual(self.service.get(self.lookup, **self.auth).status_code, 409)
+        self.assertEqual(self.exchange(code, **self.auth).status_code, 409)
+        get.return_value = Mock(status_code=200)
+        get.return_value.json.return_value = {
+            'mode': 'separate', 'total': 2,
+            'links': [{'policy_id': 25, 'policy_number': 'УЧЕБНЫЙ-25', 'position': 1}],
+        }
+        detail = self.client.get(reverse('summaries:summary_detail', args=[self.summary.pk]))
+        self.assertContains(detail, 'Оформлено 1 из 2')
+        self.assertContains(detail, '/policies/25/')
+        self.assertContains(detail, 'Залоговые полисы оформляются')
+        self.assertNotContains(detail, 'Оформить последний объект')
+        self.assertTrue(get.call_args.args[0].endswith(f'/summaries/{self.summary.pk}/links/'))
+
     def test_private_one_time_exchange_and_expiry(self):
         code = self.code()
         self.assertNotEqual(code, PolicyHandoffCode.objects.get().digest)

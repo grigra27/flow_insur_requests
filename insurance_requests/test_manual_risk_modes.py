@@ -163,6 +163,58 @@ class RiskRequestModeViewTests(TestCase):
         self.assertNotIn('email_update_required', self.request_obj.additional_data)
         self.assertEqual(self.request_obj.additional_data['email_requested_risks'], {'rnpk': False, 'osvr': False})
 
+    def test_changing_pledge_terms_marks_sent_email_and_preserves_manual_text(self):
+        obj = self.request_obj
+        obj.insured_party = 'lessor'
+        obj.status = 'emails_sent'
+        obj.email_body = 'Условия, добавленные сотрудником'
+        obj.email_subject = 'Ручная тема'
+        obj.dfa_number += ' залог'
+        obj.save()
+        response = self._edit(
+            dfa_number='ДФА-1', is_pledged_property='on', insured_party='lessor',
+            request_insurance_sum_from_insurers='on',
+        )
+        obj.refresh_from_db()
+        self.assertEqual(obj.dfa_number, 'ДФА-1')
+        self.assertEqual(obj.insured_party, 'lessor')
+        self.assertEqual(obj.insurance_period, '1 год')
+        self.assertTrue(obj.additional_data['email_update_required'])
+        self.assertEqual(obj.email_subject, 'Ручная тема')
+        self.assertEqual(obj.email_body, 'Условия, добавленные сотрудником')
+        self.assertContains(response, 'Направьте актуализированное письмо и документы')
+
+        url = reverse('insurance_requests:preview_email', args=[obj.pk])
+        self.client.post(url, {'email_subject': 'Тема', 'email_body': 'Ручной текст после проверки'})
+        for changes in (
+            {'insured_party': 'lessee'},
+            {'insurance_period': 'на весь срок лизинга'},
+            {'client_name': 'ООО Новый собственник'},
+            {'dfa_number': 'ДФА-2'},
+            {'request_insurance_sum_from_insurers': ''},
+        ):
+            with self.subTest(changes=changes):
+                self._edit(**{
+                    'is_pledged_property': 'on', 'insured_party': 'lessor',
+                    'request_insurance_sum_from_insurers': 'on', **changes,
+                })
+                obj.refresh_from_db()
+                self.assertTrue(obj.additional_data['email_update_required'])
+                self.assertEqual(obj.email_body, 'Ручной текст после проверки')
+                self._edit(
+                    is_pledged_property='on', insured_party='lessor', request_insurance_sum_from_insurers='on',
+                    dfa_number='ДФА-1', client_name='ООО Тест', insurance_period='1 год',
+                )
+                obj.refresh_from_db()
+                self.assertNotIn('email_update_required', obj.additional_data)
+        self._edit(insured_party='lessor', request_insurance_sum_from_insurers='on')
+        obj.refresh_from_db()
+        self.assertFalse(obj.is_pledged_property)
+        self.assertFalse(obj.request_insurance_sum_from_insurers)
+        self.assertEqual(obj.insured_party, 'lessor')
+        self.assertEqual(obj.status, 'emails_sent')
+        self.assertTrue(obj.additional_data['email_update_required'])
+
     def test_batch_siblings_keep_independent_modes(self):
         batch_id = uuid.uuid4()
         sibling = InsuranceRequest.objects.create(

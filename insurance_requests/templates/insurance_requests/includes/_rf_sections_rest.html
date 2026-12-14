@@ -1,8 +1,23 @@
 {# Общие секции формы заявки, часть 2 (после объектов): условия, КАСКО, имущество, реквизиты, примечание. #}
+{% load static %}
 <!-- Условия страхования -->
 <div class="card rf-card">
     <div class="card-header"><h6 class="mb-0">Условия страхования</h6></div>
     <div class="card-body">
+        <div class="mb-3" id="rf-pledge" data-new-request="{% if draft_id %}true{% else %}false{% endif %}"
+             data-beneficiary="{{ form.pledge_beneficiary }}">
+            <label class="rf-toggle rf-toggle--pledge">{{ form.is_pledged_property }}<span>{{ form.is_pledged_property.label }}</span></label>
+            {% if pledge_suggested %}
+            <div class="rf-help">В имени файла указано «залог». Включите режим, если имущество передаётся в залог.</div>
+            {% endif %}
+            <div class="mt-2{% if not form.is_pledged_property.value %} d-none{% endif %}" id="rf-pledge-details">
+                <div class="rf-help">Собственник — <b id="rf-pledge-owner">{{ form.client_name.value|default:"клиент" }}</b> · Выгодоприобретатель — <b>{{ form.pledge_beneficiary }}</b></div>
+                <div class="rf-help mb-2">Проверьте страхователя и срок страхования. Срок страхования может отличаться от срока договора лизинга.</div>
+                <label class="rf-toggle rf-toggle--pledge">{{ form.request_insurance_sum_from_insurers }}<span>{{ form.request_insurance_sum_from_insurers.label }}</span></label>
+                {{ form.request_insurance_sum_from_insurers.errors }}
+            </div>
+        </div>
+        <script src="{% static 'js/request-pledge.js' %}?v=1" defer></script>
         <div class="rf-grid">
             {% include "insurance_requests/includes/_rf_field.html" with f=form.insurance_type email=True %}
             {% include "insurance_requests/includes/_rf_field.html" with f=form.insurance_period email=True show_help=True %}
@@ -59,7 +74,7 @@
 
 <!-- Реквизиты страхователя -->
 <div class="card rf-card">
-    <div class="card-header"><h6 class="mb-0">Реквизиты страхователя</h6></div>
+    <div class="card-header"><h6 class="mb-0" id="rf-client-details-title">{% if form.is_pledged_property.value %}Реквизиты клиента{% else %}Реквизиты страхователя{% endif %}</h6></div>
     <div class="card-body rf-grid">
         {% include "insurance_requests/includes/_rf_field.html" with f=form.legal_address span=2 %}
         {% include "insurance_requests/includes/_rf_field.html" with f=form.postal_address span=2 %}

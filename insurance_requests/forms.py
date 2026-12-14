@@ -7,7 +7,9 @@ from django.contrib.auth import authenticate
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.utils import timezone
+from core.constants import ALLIANCE_LEASING_NAME
 from .models import InsuranceRequest, RequestAttachment
+from .seized import SEIZED_MARKER
 import os
 import re
 import logging
@@ -222,7 +224,30 @@ class FranchiseAmountsField(forms.CharField):
         return [format(amount.normalize(), 'f') for amount in amounts]
 
 
-class ParserV2PreviewForm(forms.Form):
+class PledgeFieldsMixin:
+    pledge_beneficiary = ALLIANCE_LEASING_NAME
+
+    def clean(self):
+        cleaned = super().clean()
+        if not cleaned.get('is_pledged_property'):
+            cleaned['request_insurance_sum_from_insurers'] = False
+            return cleaned
+
+        dfa = cleaned.get('dfa_number') or ''
+        if not dfa or dfa == 'Номер ДФА не указан':
+            self.add_error('dfa_number', 'Укажите номер договора лизинга, к которому относится залог.')
+        elif SEIZED_MARKER in dfa.lower():
+            self.add_error('dfa_number', 'Проверьте номер ДФА. Для изъятого имущества используется отдельный режим.')
+        elif re.search(r'\bзалог\b', dfa, flags=re.IGNORECASE):
+            self.add_error('dfa_number', 'Укажите номер ДФА без отметки «залог». Она берётся из признака заявки.')
+        if not cleaned.get('client_name') or cleaned['client_name'] == 'Клиент не указан':
+            self.add_error('client_name', 'Укажите клиента, которому принадлежит залоговое имущество.')
+        if 'insured_party' in cleaned and not cleaned['insured_party']:
+            cleaned['insured_party'] = 'lessee'
+        return cleaned
+
+
+class ParserV2PreviewForm(PledgeFieldsMixin, forms.Form):
     """Editable best-effort preview before creating a request from Parser V2."""
 
     draft_id = forms.CharField(widget=forms.HiddenInput)
@@ -348,6 +373,13 @@ class ParserV2PreviewForm(forms.Form):
         choices=[('', '-- Не указан --')] + InsuranceRequest.INSURED_PARTY_CHOICES,
         widget=forms.Select(attrs={'class': 'form-control'})
     )
+    is_pledged_property = forms.BooleanField(
+        label='Залоговое имущество', required=False, widget=forms.CheckboxInput(attrs={'class': 'form-check-input'}),
+    )
+    request_insurance_sum_from_insurers = forms.BooleanField(
+        label='Запросить страховую сумму у страховщиков', required=False,
+        widget=forms.CheckboxInput(attrs={'class': 'form-check-input'}),
+    )
     insured_sum_type = forms.ChoiceField(
         label='Тип страховой суммы', required=False,
         choices=[('', '-- Не указан --')] + InsuranceRequest.INSURED_SUM_TYPE_CHOICES,
@@ -454,6 +486,8 @@ class ParserV2PreviewForm(forms.Form):
             'lease_end_date': cleaned.get('lease_end_date') or None,
             # Stage 2.3 — deal / insurance parameters
             'insured_party': insured_party,
+            'is_pledged_property': cleaned['is_pledged_property'],
+            'request_insurance_sum_from_insurers': cleaned['request_insurance_sum_from_insurers'],
             'insured_sum_type': insured_sum_type,
             'guard_conditions': cleaned.get('guard_conditions') or None,
             'property_location_right_holder': plrh,
@@ -635,7 +669,7 @@ class DateTimeLocalWidget(forms.DateTimeInput):
         return value
 
 
-class InsuranceRequestForm(forms.ModelForm):
+class InsuranceRequestForm(PledgeFieldsMixin, forms.ModelForm):
     """Улучшенная форма для редактирования заявок"""
     
     # Предопределенные варианты филиалов
@@ -684,6 +718,7 @@ class InsuranceRequestForm(forms.ModelForm):
             'lease_start_date', 'lease_end_date',
             # Параметры сделки и страхования Parser V2
             'insured_party', 'insured_sum_type', 'guard_conditions',
+            'is_pledged_property', 'request_insurance_sum_from_insurers',
             'property_location_right_holder', 'premium_frequency',
             # Дополнительные параметры КАСКО/спецтехника
             'key_completeness', 'pts_psm', 'creditor_bank', 'usage_purposes', 'telematics_complex',
@@ -787,6 +822,8 @@ class InsuranceRequestForm(forms.ModelForm):
                 'placeholder': 'Дней',
             }),
             'has_construction_work': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
+            'is_pledged_property': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
+            'request_insurance_sum_from_insurers': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
             'rnpk_request_mode': forms.Select(attrs={'class': 'form-control', 'data-risk-mode': 'rnpk'}),
             'osvr_request_mode': forms.Select(attrs={'class': 'form-control', 'data-risk-mode': 'osvr'}),
             'response_deadline': DateTimeLocalWidget(),

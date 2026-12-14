@@ -411,7 +411,7 @@
                             <div class="sl-number-line">
                                 <span class="sl-number">
                                     {% if request.item_count and request.item_count > 1 %}
-                                        {% if request.dfa_number and request.dfa_number != 'Номер ДФА не указан' %}{{ request.dfa_number }}{% else %}#{{ request.id }}{% endif %}
+                                        {{ request.dfa_display }}
                                     {% else %}
                                         {{ request.get_display_name }}
                                     {% endif %}

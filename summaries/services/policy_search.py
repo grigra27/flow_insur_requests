@@ -99,7 +99,7 @@ def search_summaries(*, dfa='', inn='', q='', page=1, summary_ids=()):
     hinted = Q(pk__in=summary_ids)
     candidates = (_manual_condition(q) if q else exact | structure | base | same_client) | hinted
     summaries = (
-        InsuranceSummary.objects.filter(status='completed_accepted')
+        InsuranceSummary.objects.filter(status='completed_accepted', request__is_pledged_property=False)
         .exclude(selected_company__isnull=True).exclude(selected_company='')
         .filter(candidates)
         .select_related('request')
@@ -107,7 +107,7 @@ def search_summaries(*, dfa='', inn='', q='', page=1, summary_ids=()):
             'id', 'request_id', 'selected_company', 'completed_at',
             'request__id', 'request__dfa_number', 'request__client_name', 'request__inn',
             'request__insurance_type', 'request__brand', 'request__model',
-            'request__object_description', 'request__source_object_count',
+            'request__object_description', 'request__source_object_count', 'request__is_pledged_property',
             'request__item_no', 'request__item_count',
         )
         .annotate(

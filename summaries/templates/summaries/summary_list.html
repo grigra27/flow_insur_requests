@@ -107,7 +107,7 @@
                         <div class="sl-number-line">
                             <a class="sl-number" href="{% url 'summaries:summary_detail' summary.pk %}">
                                 {% if req.item_count and req.item_count > 1 %}
-                                    {% if req.dfa_number and req.dfa_number != 'Номер ДФА не указан' %}{{ req.dfa_number }}{% else %}#{{ req.id }}{% endif %}
+                                    {{ req.dfa_display }}
                                 {% else %}
                                     {{ req.get_display_name }}
                                 {% endif %}

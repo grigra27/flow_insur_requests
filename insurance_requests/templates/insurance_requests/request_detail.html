@@ -49,10 +49,12 @@
             </div>
         </div>
         <div class="rq-batchnav__arrows">
+            {% if not batch_pledge_terms_differ %}
             <a class="rq-batchnav__pdf" href="{% url 'insurance_requests:export_batch_application' request.pk %}"
                title="Один документ для страховой: общие данные и таблица всех объектов партии">
                 <i class="bi bi-file-earmark-pdf-fill"></i> PDF на всю партию
             </a>
+            {% endif %}
             {% if batch_prev %}
             <a class="rq-batchnav__arrow" href="{% url 'insurance_requests:request_detail' batch_prev.pk %}"><i class="bi bi-chevron-left"></i> Объект {{ batch_prev.item_no }}</a>
             {% endif %}
@@ -61,7 +63,9 @@
             {% endif %}
         </div>
     </div>
-    {% if batch_siblings %}
+    {% if batch_pledge_terms_differ %}
+    <div class="rq-batchnav__caption">У объектов партии разные условия залога. Скачайте PDF каждого объекта отдельно.</div>
+    {% elif batch_siblings %}
     <div class="rq-batchnav__caption">Все объекты партии</div>
     {% else %}
     <div class="rq-batchnav__caption">Другие заявки партии не найдены (возможно, удалены).</div>
@@ -119,7 +123,15 @@
                 <dl class="rq-kv">
                     <div><dt>Клиент</dt><dd>{{ request.client_name }}</dd></div>
                     <div><dt>ИНН</dt><dd>{{ request.inn|default:"—" }}</dd></div>
-                    <div><dt>ДФА</dt><dd>{{ request.dfa_number|default:"—" }}</dd></div>
+                    <div><dt>{% if request.is_pledged_property %}Связанный {% endif %}ДФА</dt><dd>{{ request.dfa_number|default:"—" }}</dd></div>
+                    {% if request.is_pledged_property %}
+                    <div><dt>Собственник</dt><dd>{{ request.client_name }}</dd></div>
+                    <div><dt>Страхователь</dt><dd>{{ request.pledge_policyholder }}</dd></div>
+                    <div><dt>Выгодоприобретатель</dt><dd>{{ request.pledge_beneficiary }}</dd></div>
+                    {% if request.request_insurance_sum_from_insurers %}
+                    <div><dt>Страховая сумма</dt><dd>По предложению страховщика</dd></div>
+                    {% endif %}
+                    {% endif %}
                     <div><dt>Филиал</dt><dd>{% if request.branch %}{{ request.branch|branch_badge }}{% else %}Не указан{% endif %}</dd></div>
                     <div><dt>Статус сделки</dt><dd>{{ request.get_deal_status_display }}</dd></div>
                     <div><dt>Менеджер Альянса</dt><dd>{{ request.manager_name|default:"Не указано" }}</dd></div>
@@ -195,7 +207,7 @@
                             <dt>Порядок оплаты премии</dt>
                             <dd>{% if request.premium_frequency %}{{ request.get_premium_frequency_display }}{% elif request.has_installment %}Рассрочка{% else %}Не указано{% endif %}</dd>
                         </div>
-                        {% if request.insured_party %}<div><dt>Страхователь</dt><dd>{{ request.get_insured_party_display }}</dd></div>{% endif %}
+                        {% if request.insured_party and not request.is_pledged_property %}<div><dt>Страхователь</dt><dd>{{ request.get_insured_party_display }}</dd></div>{% endif %}
                         {% if request.insured_sum_type %}<div><dt>Тип страховой суммы</dt><dd>{{ request.get_insured_sum_type_display }}</dd></div>{% endif %}
                         <div><dt>Франшиза</dt><dd>{{ request.franchise_display }}</dd></div>
                         <div><dt>Банк-кредитор</dt><dd>{{ request.creditor_bank|default:"Не указано" }}</dd></div>
@@ -212,7 +224,7 @@
                             <i class="bi {% if request.has_installment %}bi-check-lg{% else %}bi-x-lg{% endif %} me-1"></i>Рассрочка
                         </span>
                         {% endif %}
-                        {% if request.insured_party %}
+                        {% if request.insured_party and not request.is_pledged_property %}
                         <span class="badge req-param-badge bg-secondary"><i class="bi bi-person-check me-1"></i>Страхователь: {{ request.get_insured_party_display }}</span>
                         {% endif %}
                         {% if request.insured_sum_type %}
@@ -317,8 +329,8 @@
             </div>
             {% if email_update_required %}
             <div class="alert alert-warning m-3 mb-0">
-                <b>Изменились условия запроса страховщикам.</b> Проверьте текст письма и скачайте актуальный шаблон ответа.
-                {% if request.status == 'emails_sent' %}<div class="mt-2">По заявке ранее были отправлены запросы страховщикам. При изменении условий необходимо направить актуализированный запрос и новый шаблон ответа.</div>{% endif %}
+                <b>Изменились условия запроса страховщикам.</b> Проверьте текст письма и скачайте актуальные документы.
+                {% if request.status == 'emails_sent' %}<div class="mt-2">По заявке ранее были отправлены запросы страховщикам. Направьте актуализированное письмо и документы.</div>{% endif %}
             </div>
             {% endif %}
             {# Точные тексты для кнопок «Копировать» — без HTML-экранирования, с переносами строк #}

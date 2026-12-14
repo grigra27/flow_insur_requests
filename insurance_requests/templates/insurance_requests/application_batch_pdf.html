@@ -17,16 +17,16 @@
 <div class="sec">ОБЪЕКТЫ ПАРТИИ</div>
 <table><tr><td class="obj">
     <div class="obj-name">{{ batch_positions }} поз. · {{ batch_units }} ед.</div>
-    <div class="obj-kind">одна заявка лизингополучателя, все объекты — в таблице ниже</div>
+    <div class="obj-kind">одна заявка {% if request.is_pledged_property %}клиента{% else %}лизингополучателя{% endif %}, все объекты — в таблице ниже</div>
     <div style="height: 6pt;"></div>
-    <div class="cost-k">ОБЩАЯ СТОИМОСТЬ ПРИОБРЕТЕНИЯ</div>
+    <div class="cost-k">ОБЩАЯ СТОИМОСТЬ {% if request.is_pledged_property %}ИМУЩЕСТВА{% else %}ПРИОБРЕТЕНИЯ{% endif %}</div>
     <div class="{% if batch_total %}cost-v{% else %}cost-none{% endif %}">{{ batch_total|default:"не у всех объектов указана стоимость" }}</div>
 </td></tr></table>
 {% endblock %}
 
 {% block after_columns %}
 <div style="height: 8pt;"></div>
-<div class="sec">ОБЪЕКТЫ СТРАХОВАНИЯ <span class="sec-note">· по данным лизингополучателя</span></div>
+<div class="sec">ОБЪЕКТЫ СТРАХОВАНИЯ <span class="sec-note">· по данным {% if request.is_pledged_property %}клиента{% else %}лизингополучателя{% endif %}</span></div>
 <table class="bt" style="width: 262mm;">
     <tr class="head">
         <td style="width: 8mm;">№</td>
@@ -37,7 +37,7 @@
         <td style="width: 22mm;">Мощность / г/п / места</td>
         <td style="width: 15mm;" class="num">Кол-во</td>
         <td style="width: 36mm;" class="num">Цена за ед.</td>
-        <td style="width: 37mm;" class="num">Сумма</td>
+        <td style="width: 37mm;" class="num">{% if request.is_pledged_property %}Стоимость всего{% else %}Сумма{% endif %}</td>
     </tr>
     {% for row in batch_rows %}
     <tr>

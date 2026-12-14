@@ -5,6 +5,8 @@ from typing import Dict, Any
 import logging
 from string import Template
 
+from core.constants import ALLIANCE_LEASING_NAME
+
 logger = logging.getLogger(__name__)
 
 
@@ -151,6 +153,8 @@ ${lease_term_text}
                         email_body += '\n\n' + conditional
             email_body = self._apply_response_template_v2(
                 email_body, enabled=template_data['response_template_v2'])
+            if data.get('is_pledged_property'):
+                email_body = self._add_pledge_terms(email_body, data)
             
             logger.info("Email body generated successfully")
             return email_body
@@ -158,6 +162,32 @@ ${lease_term_text}
         except Exception as e:
             logger.error(f"Error generating email body: {str(e)}")
             raise
+
+    @staticmethod
+    def _add_pledge_terms(body, data):
+        body = (
+            body.replace('предмета лизинга', 'залогового имущества')
+            .replace('лизинговое имущество относится', 'залоговое имущество относится')
+            .replace(' от поставщика к лизингополучателю.', '.')
+            .replace('на площадке ЛП', 'на площадке клиента')
+        )
+        client = data.get('client_name') or 'не указан'
+        dfa = data.get('dfa_number') or 'не указан'
+        holder = ALLIANCE_LEASING_NAME if data.get('insured_party') == 'lessor' else client
+        lines = [
+            f'{ALLIANCE_LEASING_NAME} принимает в залог имущество {client} в обеспечение договора лизинга {dfa}.',
+            f'Собственник — {client}.',
+            f'Страхователь — {holder}.',
+            f'Выгодоприобретатель — {ALLIANCE_LEASING_NAME}.',
+        ]
+        if data.get('request_insurance_sum_from_insurers'):
+            lines.append(
+                'Просим указать страховую сумму, по которой ваша страховая компания '
+                'готова принять указанное имущество на страхование.'
+            )
+        block = '\n'.join(lines)
+        greeting, separator, request = body.partition('\n\n')
+        return f'{greeting}{separator}{block}\n\n{request}' if separator else f'{block}\n\n{body}'
     
     def _apply_response_template_v2(self, email_body: str, enabled: bool = None) -> str:
         """При включённом шаблоне ответа V2 — ссылка на приложенный шаблон вместо просьб ответить письмом."""
@@ -400,7 +430,9 @@ ${lease_term_text}
         # Получаем значения с fallback для пустых/None значений
         dfa_number = data.get('dfa_number') or 'ДФА не указан'
         branch = data.get('branch') or 'Филиал не указан'
-        object_display_name = data.get('object_display_name') or 'Предмет лизинга не указан'
+        pledged = data.get('is_pledged_property')
+        default_object = 'Объект страхования не указан' if pledged else 'Предмет лизинга не указан'
+        object_display_name = data.get('object_display_name') or default_object
         
         # Получаем срок страхования с fallback значением
         insurance_period = data.get('insurance_period')
@@ -420,4 +452,6 @@ ${lease_term_text}
         if sequence_number is not None:
             logger.debug(f"sequence_number parameter is deprecated and ignored: {sequence_number}")
         
+        if pledged:
+            return f'заявка — залог к {dfa_number} — {branch} — {object_display_name} — {insurance_period}'
         return f"заявка {dfa_number} - {branch} - {object_display_name} - {insurance_period}"
