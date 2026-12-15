@@ -42,6 +42,16 @@
     </div>
 </div>
 
+{% if seized_issues %}
+<div class="alert alert-warning">
+    <strong>Проверьте параметры изъятого имущества</strong>
+    <ul class="mb-1">{% for issue in seized_issues %}<li>{{ issue }}</li>{% endfor %}</ul>
+    Примените стандартное предзаполнение в разделе «Условия страхования» и сохраните заявку.
+</div>
+{% endif %}
+{% if request.additional_data.seized_offer_review_required %}
+<div class="alert alert-warning">Параметры ранее отправленной заявки изменились. Проверьте полученные предложения и действующую связь с «Полисами», если они есть.</div>
+{% endif %}
 {% if request.item_count and request.item_count > 1 %}
 <!-- Навигатор партии: все объекты одной загрузки, текущий выделен -->
 <section class="rq-batchnav">
@@ -235,11 +245,11 @@
                         {% if request.insured_sum_type %}
                         <span class="badge req-param-badge bg-secondary"><i class="bi bi-shield-check me-1"></i>{{ request.get_insured_sum_type_display }} сумма</span>
                         {% endif %}
-                        <span class="badge req-param-badge {% if request.has_autostart %}req-param-badge--autostart{% else %}req-param-badge--off{% endif %}">
-                            <i class="bi {% if request.has_autostart %}bi-check-lg{% else %}bi-x-lg{% endif %} me-1"></i>Автозапуск
+                        <span class="badge req-param-badge {% if request.requests_autostart %}req-param-badge--autostart{% else %}req-param-badge--off{% endif %}">
+                            <i class="bi {% if request.requests_autostart %}bi-check-lg{% else %}bi-x-lg{% endif %} me-1"></i>Автозапуск
                         </span>
-                        <span class="badge req-param-badge {% if request.has_casco_ce %}bg-primary{% else %}req-param-badge--off{% endif %}">
-                            <i class="bi {% if request.has_casco_ce %}bi-check-lg{% else %}bi-x-lg{% endif %} me-1"></i>КАСКО кат. C/E
+                        <span class="badge req-param-badge {% if request.requests_casco_ce %}bg-primary{% else %}req-param-badge--off{% endif %}">
+                            <i class="bi {% if request.requests_casco_ce %}bi-check-lg{% else %}bi-x-lg{% endif %} me-1"></i>КАСКО кат. C/E
                         </span>
                         <span class="badge req-param-badge {% if request.has_transportation %}bg-danger{% else %}req-param-badge--off{% endif %}">
                             <i class="bi {% if request.has_transportation %}bi-check-lg{% else %}bi-x-lg{% endif %} me-1"></i>Перевозка
@@ -262,7 +272,7 @@
                     </div>
                 </div>
 
-                {% if request.insurance_type == 'КАСКО' or request.insurance_type == 'страхование спецтехники' or request.pts_psm or request.key_completeness or request.telematics_complex or request.has_autostart or request.has_casco_ce %}
+                {% if request.insurance_type == 'КАСКО' or request.insurance_type == 'страхование спецтехники' or request.pts_psm or request.key_completeness or request.telematics_complex or request.requests_autostart or request.requests_casco_ce %}
                 <div class="rq-section">
                     <div class="rq-section__title">КАСКО и спецтехника</div>
                     <dl class="rq-kv">
@@ -270,8 +280,8 @@
                         <div><dt>Комплектность ключей</dt><dd>{{ request.key_completeness|default:"Не указано" }}</dd></div>
                         <div><dt>Телематический комплекс</dt><dd>{{ request.telematics_complex|default:"Не указано" }}</dd></div>
                         <div><dt>Противоугонные системы</dt><dd>{{ request.anti_theft_systems|default:"Не указано" }}</dd></div>
-                        <div><dt>Автозапуск</dt><dd>{% if request.has_autostart %}Да{% else %}Нет{% endif %}</dd></div>
-                        <div><dt>КАСКО кат. C/E</dt><dd>{% if request.has_casco_ce %}Да{% else %}Нет{% endif %}</dd></div>
+                        <div><dt>Автозапуск</dt><dd>{% if request.requests_autostart %}Да{% else %}Нет{% endif %}</dd></div>
+                        <div><dt>КАСКО кат. C/E</dt><dd>{% if request.requests_casco_ce %}Да{% else %}Нет{% endif %}</dd></div>
                     </dl>
                 </div>
                 {% endif %}

@@ -192,7 +192,7 @@ class SummaryExportV2Service(SummaryDataService):
         declined = self._get_declined_companies(summary)
 
         self._build_header(ws, summary, cols, [name for name, _ in companies], has_variant_2)
-        self._build_table_header(ws, cols, companies, has_variant_2)
+        self._build_table_header(ws, cols, companies, has_variant_2, seized=summary.request.is_seized_property)
 
         row = FIRST_DATA_ROW
         blocks: List[Tuple[int, int]] = []
@@ -375,7 +375,7 @@ class SummaryExportV2Service(SummaryDataService):
             return f'Предложение {variant}'
         return f'Предложение {variant} · франшиза {value:,.0f}'.replace(',', ' ')
 
-    def _build_table_header(self, ws, cols, companies, has_variant_2) -> None:
+    def _build_table_header(self, ws, cols, companies, has_variant_2, *, seized=False) -> None:
         top, sub = FIRST_DATA_ROW - 2, FIRST_DATA_ROW - 1
         ws.row_dimensions[top].height = 18
         # подпись предложения над ценником («… · франшиза по предложениям СК») может занять три строки
@@ -429,6 +429,8 @@ class SummaryExportV2Service(SummaryDataService):
         title(cols['territory'], 'Территория страхования', accent, 9)
         for key, text in self.EXTRA_TITLES.items():
             if key in cols:
+                if seized and key == 'ce_risks':
+                    text += ' (ранее)'
                 title(cols[key], self.TRANSPORT_TITLE if key == 'transport' else text, accent, 9)
         title(cols['notes'], 'Комментарии', accent, 9)
 

@@ -9,6 +9,8 @@ docs/improvement_plans/insurer_response_v2.md, §4. Блок описывает�
 """
 from __future__ import annotations
 
+from insurance_requests.seized import requests_vehicle_term
+
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Callable, List, Optional, Tuple
@@ -209,7 +211,7 @@ CE_RISKS_SINCE = date(2026, 10, 15)
 
 
 def _ce_risks_needed(request) -> bool:
-    if not getattr(request, 'has_casco_ce', False):
+    if not requests_vehicle_term(request, 'has_casco_ce'):
         return False
     created = getattr(request, 'created_at', None)
     return created is None or created.date() >= CE_RISKS_SINCE

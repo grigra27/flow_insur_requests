@@ -18,7 +18,7 @@ from core.templates import EmailTemplateGenerator
 from summaries.models import InsuranceOffer, InsuranceSummary, InsurerResponse
 from .models import InsuranceRequest
 from .parsers.excel_v2.parser import ParserV2Result
-from .seized import apply_seized_preset, is_seized_filename, seized_dfa_number
+from .seized import PRESET, apply_seized_preset, is_seized_filename, seized_dfa_number
 from . import test_parser_v2
 
 xlsx_upload = test_parser_v2.ParserV2UploadTests._xlsx_upload  # импорт класса запустил бы его тесты повторно
@@ -125,15 +125,22 @@ class SeizedUploadTests(TestCase):
         response = self._upload('заявка 20213-ЛТ-КЗ изъятое.xlsx')
         self.assertEqual(response.context['form'].initial['client_name'], 'ООО Ромашка')
         self.assertFalse(response.context['form']['is_seized_property'].value())
-        self.assertContains(response, 'В имени файла есть «изъят»')
-        self.assertEqual(self._submit(response).status_code, 302)
+        self.assertContains(response, 'Возможно, это изъятое имущество')
+        self.assertContains(response, 'id="rf-create-request" disabled')
+        refused = self._submit(response, original_filename='обычная.xlsx')
+        self.assertEqual(refused.status_code, 200)
+        self.assertFalse(InsuranceRequest.objects.exists())
+        chosen = self._submit(response, seized_decision='ordinary')
+        self.assertContains(chosen, 'Подтверждено оформление без режима изъятого имущества')
+        self.assertFalse(InsuranceRequest.objects.exists())
+        self.assertEqual(self.client.post(reverse('insurance_requests:upload_excel'), chosen.context['form'].data).status_code, 302)
         request = InsuranceRequest.objects.get()
         self.assertFalse(request.is_seized_property)
         self.assertFalse(request.is_pledged_property)
 
     def test_regular_filename_allows_explicit_preview_switch_without_javascript(self):
         response = self._upload('заявка 20213-ЛТ-КЗ.xlsx')
-        self.assertNotContains(response, 'В имени файла есть «изъят»')
+        self.assertNotContains(response, 'Возможно, это изъятое имущество')
         self.assertContains(response, 'name="is_seized_property"')
         saved = self._submit(response, is_seized_property='on', dfa_number='ТС-20213-ЛТ-КЗ Изъятое',
                              legal_address='Ненужный старый адрес', guard_conditions='Старая охрана')
@@ -151,26 +158,25 @@ class SeizedUploadTests(TestCase):
         self.assertFalse(request.guard_conditions)
 
     def test_batch_shares_flag_and_retains_form_values_after_an_error(self):
-        upload = test_parser_v2.ParserV2UploadTests._xlsx_upload_with_multiple_objects(self)
+        upload = test_parser_v2.ParserV2UploadTests._xlsx_upload_with_multiple_objects(self, filename='Учебная партия изъятое.xlsx')
         response = self.client.post(reverse('insurance_requests:upload_excel'), {'excel_file': upload})
-        fields = {
-            'is_seized_property': 'on', 'seized_preset_applied': '1',
-            'client_name': 'Уточнённое учебное имя', 'dfa_number': 'ТС-20213-ЛТ-КЗ',
-            'insurance_territory': 'Учебный склад',
-        }
-        invalid = self._submit(response, **fields, is_pledged_property='on')
+        chosen = self._submit(response, seized_decision='seized')
+        fields = chosen.context['form'].data.copy()
+        fields.update(manager_name='Уточнённый менеджер', dfa_number='ТС-20213-ЛТ-КЗ', insurance_territory='Учебный склад')
+        url = reverse('insurance_requests:upload_excel')
+        invalid = self.client.post(url, {**fields.dict(), 'is_pledged_property': 'on'})
         self.assertContains(invalid, 'Выберите только один вид имущества')
         self.assertTrue(invalid.context['form']['is_seized_property'].value())
-        self.assertEqual(invalid.context['form']['client_name'].value(), fields['client_name'])
+        self.assertEqual(invalid.context['form']['manager_name'].value(), fields['manager_name'])
         self.assertFalse(InsuranceRequest.objects.exists())
 
-        self.assertEqual(self._submit(response, **fields).status_code, 302)
+        self.assertEqual(self.client.post(url, fields).status_code, 302)
         requests = list(InsuranceRequest.objects.order_by('item_no'))
         self.assertEqual(len(requests), 3)
         self.assertEqual(len({request.source_batch_id for request in requests}), 1)
         for request in requests:
             self.assertTrue(request.is_seized_property)
-            self.assertEqual(request.client_name, fields['client_name'])
+            self.assertEqual(request.manager_name, fields['manager_name'])
             self.assertEqual(request.dfa_number, fields['dfa_number'])
 
         first, second, _ = requests
@@ -180,6 +186,60 @@ class SeizedUploadTests(TestCase):
         self.assertIn('Toyota Camry', pdf_text(pdf.content))
         InsuranceRequest.objects.filter(pk=second.pk).update(is_seized_property=False)
         self.assertEqual(self.client.get(url).status_code, 302)
+
+    def test_incident_casco_and_trailer_cannot_pass_unconfirmed(self):
+        import openpyxl
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        fixture = xlsx_upload(self)
+        book = openpyxl.load_workbook(BytesIO(fixture.read()))
+        sheet = book.active
+        sheet['D6'] = 'DEMO-20407'
+        sheet['D7'] = 'Учебный лизингополучатель'
+        sheet['D9'] = '0000000001'
+        sheet['B25'] = 'Учебный самосвал и прицеп'
+        stream = BytesIO()
+        book.save(stream)
+        url = reverse('insurance_requests:upload_excel')
+        preview = self.client.post(url, {'excel_file': SimpleUploadedFile('ДЕМО ИЗЪЯТОЕ.xlsx', stream.getvalue())})
+        initial = preview.context['form'].initial
+        self.assertEqual(initial['insurance_type'], 'КАСКО')
+        self.assertTrue(initial['has_casco_ce'])
+        self.assertEqual(self._submit(preview, is_seized_property='on').status_code, 200)
+        self.assertFalse(InsuranceRequest.objects.exists())
+
+        chosen = self._submit(preview, seized_decision='seized')
+        data = chosen.context['form'].data.copy()
+        self.assertEqual(data['insurance_type'], 'страхование имущества')
+        self.assertEqual(data['inn'], '7825496985')
+        self.assertEqual(data['has_casco_ce'], 'False')
+        data.update(insurance_territory='Учебное хранение')
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+        source = InsuranceRequest.objects.get()
+        self.assertTrue(source.is_seized_property)
+        self.assertFalse(source.has_casco_ce)
+        body = EmailTemplateGenerator().generate_email_body(source.to_dict())
+        self.assertIn('7825496985', body)
+        self.assertNotIn('C/E', body)
+
+    def test_refusal_after_enabling_restores_only_unchanged_preset_fields(self):
+        preview = self._upload('Изъятое тест.xlsx', seized_mode='on')
+        self.assertEqual(self._submit(preview, is_seized_property='').status_code, 200)
+        self.assertFalse(InsuranceRequest.objects.exists())
+        switched = self._submit(preview, seized_decision='ordinary', insurance_territory='Уточнённый адрес')
+        post = switched.context['form'].data
+        self.assertEqual(post['client_name'], 'ООО Ромашка')
+        self.assertEqual(post['insurance_territory'], 'Уточнённый адрес')
+        self.assertEqual(self.client.post(reverse('insurance_requests:upload_excel'), post).status_code, 302)
+        self.assertFalse(InsuranceRequest.objects.get().is_seized_property)
+
+    def test_confirmed_choice_not_shared_with_another_upload(self):
+        first = self._upload('Изъятое 1.xlsx')
+        second = self._upload('Изъятое 2.xlsx')
+        self._submit(first, seized_decision='ordinary')
+        self.assertContains(self._submit(second), 'Подтвердите сценарий')
+        self.assertFalse(InsuranceRequest.objects.exists())
+
 
 
 def pdf_text(content):
@@ -201,7 +261,7 @@ class SeizedRequestTests(TestCase):
             additional_data={'email_requested_risks': {'rnpk': True, 'osvr': False}},
         )
         cls.seized = InsuranceRequest.objects.create(
-            dfa_number='TEST-1234', is_seized_property=True, client_name='Учебный клиент', branch='Москва',
+            dfa_number='TEST-1234', is_seized_property=True, client_name=PRESET['client_name'], inn=PRESET['inn'], branch='Москва',
             insurance_type='страхование имущества', insurance_period='1 год',
             object_description='Учебный экскаватор', insured_party='lessor',
             guard_conditions='Условия бывшего клиента', insurance_territory='Учебный склад',
@@ -294,6 +354,58 @@ class SeizedRequestTests(TestCase):
             self.assertIn('заявка TEST-1234 Изъятое', subject)
             self.assertEqual(subject.count('Изъятое'), 1)
         self.assertNotIn('Изъятое', generator.generate_subject(self.ordinary.to_dict()))
+
+    def test_inconsistent_existing_request_saved_but_outgoing_files_require_correction(self):
+        from summaries.response_sections import CE_RISKS
+
+        update = {'insurance_type': 'КАСКО', 'insured_party': 'lessee', 'inn': '0000000001',
+                  'client_name': 'Прежний учебный клиент', 'has_casco_ce': True, 'has_autostart': True}
+        InsuranceRequest.objects.filter(pk=self.seized.pk).update(**update)
+        self.seized.refresh_from_db()
+        self.assertFalse(CE_RISKS.is_required(self.seized))
+        body = EmailTemplateGenerator().generate_email_body(self.seized.to_dict())
+        self.assertNotIn('C/E', body)
+        self.assertNotIn('автозапуск', body)
+        edit_url = reverse('insurance_requests:edit_request', args=[self.seized.pk])
+        edit = self.client.get(edit_url)
+        for text in ('Вид страхования', 'Страхователь', 'ИНН', 'C/E'):
+            self.assertContains(edit, text)
+        for endpoint in ('export_request_application', 'generate_email', 'preview_email'):
+            self.assertRedirects(self.client.get(reverse(f'insurance_requests:{endpoint}', args=[self.seized.pk])),
+                                 edit_url, fetch_redirect_response=False)
+        form = edit.context['form']
+        values = test_parser_v2.ParserV2UploadTests._post_data_from_preview(self, form)
+        applied = self.client.post(edit_url, {**values, 'apply_seized_preset': '1'})
+        self.assertEqual(applied.context['form']['inn'].value(), '7825496985')
+        self.seized.refresh_from_db()
+        self.assertEqual(self.seized.inn, update['inn'])
+        self.assertEqual(self.client.post(edit_url, applied.context['form'].data).status_code, 302)
+        self.seized.refresh_from_db()
+        self.assertEqual(self.seized.inn, PRESET['inn'])
+        self.assertFalse(self.seized.has_casco_ce)
+
+    def test_sent_request_revisions_preserve_the_existing_offer(self):
+        from insurance_requests.views import _mark_email_current
+
+        summary = self.summaries[1]
+        offer = InsuranceOffer.objects.create(summary=summary, company_name='Абсолют', insurance_year=1,
+                                              insurance_sum=125000, premium_with_franchise_1=1250)
+        self.seized.status = 'emails_sent'
+        self.seized.email_body = 'Ранее отправленное письмо'
+        _mark_email_current(self.seized)
+        self.seized.save()
+        url = reverse('insurance_requests:edit_request', args=[self.seized.pk])
+        form = self.client.get(url).context['form']
+        data = test_parser_v2.ParserV2UploadTests._post_data_from_preview(self, form)
+        changed = self.client.post(url, {**data, 'insurance_territory': 'Исправленная территория'})
+        self.assertEqual(changed.status_code, 302)
+        self.seized.refresh_from_db()
+        offer.refresh_from_db()
+        self.assertEqual(offer.summary_id, summary.pk)
+        self.assertEqual(self.seized.status, 'emails_sent')
+        self.assertTrue(self.seized.additional_data['email_update_required'])
+        self.assertTrue(self.seized.additional_data['seized_offer_review_required'])
+        self.assertEqual(self.seized.email_body, 'Ранее отправленное письмо')
 
     def test_application_pdf_and_summary_exports(self):
         app = self.client.get(reverse('insurance_requests:export_request_application', args=[self.seized.pk]))

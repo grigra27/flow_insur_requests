@@ -13,7 +13,7 @@ from core.business_time import response_deadline
 from core.constants import ALLIANCE_LEASING_NAME
 
 from .object_catalog import OBJECT_CLASSES, classify_request
-from .seized import seized_dfa_number, without_dfa_suffix
+from .seized import requests_vehicle_term, seized_dfa_number, without_dfa_suffix
 
 
 class RiskRequestMode(models.TextChoices):
@@ -470,6 +470,14 @@ class InsuranceRequest(models.Model):
         if self.is_seized_property:
             return seized_dfa_number(base)
         return base
+
+    @property
+    def requests_autostart(self):
+        return requests_vehicle_term(self, 'has_autostart')
+
+    @property
+    def requests_casco_ce(self):
+        return requests_vehicle_term(self, 'has_casco_ce')
 
     @property
     def pledge_beneficiary(self):

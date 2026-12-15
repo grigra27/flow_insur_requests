@@ -5,6 +5,10 @@
 {% block title %}Свод к {{ summary.request.get_display_name }} - {{ block.super }}{% endblock %}
 
 {% block content %}
+{% if summary.request.additional_data.seized_offer_review_required %}
+<div class="alert alert-warning mt-3">Параметры ранее отправленной заявки изменились. Проверьте полученные предложения и действующую связь с «Полисами», если они есть.</div>
+{% endif %}
+
 {% csrf_token %}
 <div class="sd-page">
 <div class="sd-head">

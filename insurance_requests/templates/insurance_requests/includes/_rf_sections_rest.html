@@ -28,15 +28,12 @@
         <div class="mb-3" id="rf-seized">
             <label class="rf-toggle rf-toggle--seized">{{ form.is_seized_property }}<span>{{ form.is_seized_property.label }}</span></label>
             <div class="rf-help">Выберите один вид имущества. Чтобы переключиться между залогом и изъятым, сначала снимите текущую отметку.</div>
-            {% if seized_suggested %}
-            <div class="rf-help"><i class="bi bi-info-circle"></i> В имени файла есть «изъят». Включите режим, если имущество страхует лизингодатель после изъятия.</div>
-            {% endif %}
-            {% if draft_id %}
+            {% if draft_id and not seized_suggested %}
             <div class="rf-help">При включении применится стандартное предзаполнение{% if is_batch %} для всей партии{% endif %}.</div>
             {% endif %}
             <div id="rf-seized-details" class="mt-2"{% if not form.is_seized_property.value %} hidden{% endif %}>
-                <div class="rf-help mb-2">Предзаполнение укажет ЗАО «Альянс-Лизинг» и его ИНН, страхователя «лизингодатель», тип «страхование имущества», срок 1 год и менеджера Овдину Е.М. Юридический и почтовый адреса, вид деятельности, дата рождения и условия охраны или хранения прежнего лизингополучателя будут очищены. Укажите фактическую территорию в заявке, условия хранения — в сопроводительном письме.</div>
-                <button type="button" class="btn btn-sm btn-outline-secondary" id="rf-seized-preset">Применить предзаполнение</button>
+                <div class="rf-help mb-2">Предзаполнение укажет ЗАО «Альянс-Лизинг» и его ИНН, страхователя «лизингодатель», тип «страхование имущества», срок 1 год и менеджера Овдину Е.М. Юридический и почтовый адреса, вид деятельности, дата рождения и условия охраны или хранения прежнего лизингополучателя будут очищены. Отметки C/E и автозапуска будут сняты. Укажите фактическую территорию в заявке, условия хранения — в сопроводительном письме.</div>
+                <button {% if draft_id %}type="button"{% else %}type="submit" name="apply_seized_preset" value="1" formnovalidate{% endif %} class="btn btn-sm btn-outline-secondary" id="rf-seized-preset">Применить предзаполнение</button>
                 <div class="rf-help mt-1" role="status" id="rf-seized-applied" hidden>Предзаполнение применено. Проверьте поля перед сохранением.</div>
             </div>
             {{ form.is_seized_property.errors }}

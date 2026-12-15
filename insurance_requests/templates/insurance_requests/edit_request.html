@@ -21,6 +21,13 @@
         </div>
     </div>
 
+{% if seized_issues %}
+<div class="alert alert-warning">
+    <strong>Проверьте параметры изъятого имущества</strong>
+    <ul class="mb-1">{% for issue in seized_issues %}<li>{{ issue }}</li>{% endfor %}</ul>
+    Примените стандартное предзаполнение в разделе «Условия страхования» и сохраните заявку.
+</div>
+{% endif %}
     {% if form.non_field_errors %}
     <div class="alert alert-danger">{% for error in form.non_field_errors %}<div>{{ error }}</div>{% endfor %}</div>
     {% endif %}
