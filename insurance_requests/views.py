@@ -38,9 +38,9 @@ from .exporters import (
     build_request_export_workbook,
 )
 from .application_export import (
-    DifferentBatchPledgeTerms,
+    DifferentBatchPropertyTerms,
     build_application_filename,
-    compatible_pledge_terms,
+    compatible_batch_property_terms,
     render_application_pdf,
     attachment_disposition,
     kit_filename,
@@ -55,9 +55,8 @@ from .security import (
 from .parsers.excel_v2 import ExcelRequestParserV2
 from .plausibility import check_values as check_plausibility
 from .branch_hint import apply_branch_hint
-from .seized import DFA_SUFFIX as SEIZED_DFA_SUFFIX
-from .seized import apply_seized_preset, is_seized_filename
-from .seized import preset_for_form as seized_preset_for_form
+from .seized import apply_seized_preset, is_seized_filename, preset_for_form
+from .request_kinds import REQUEST_KIND_CHOICES, request_dfa_search, request_kind_filter
 from core.templates import EmailTemplateGenerator
 from summaries.response_sections import requested_risks, risk_request_states
 
@@ -314,6 +313,7 @@ def _build_common_request_kwargs(request_fields, additional_data, user):
         # Stage 2.3 — deal / insurance parameters
         'insured_party': request_fields.get('insured_party'),
         'is_pledged_property': request_fields.get('is_pledged_property', False),
+        'is_seized_property': request_fields.get('is_seized_property', False),
         'request_insurance_sum_from_insurers': request_fields.get('request_insurance_sum_from_insurers', False),
         'insured_sum_type': request_fields.get('insured_sum_type'),
         'guard_conditions': request_fields.get('guard_conditions'),
@@ -508,7 +508,10 @@ def _preview_warning_context(warnings, form):
 def _render_parser_v2_preview(request, draft_id, draft, preview_form=None, object_formset=None):
     parse_result = draft.get('parse_result', {})
     if preview_form is None:
-        preview_form = ParserV2PreviewForm(initial=_parser_v2_initial_data(draft_id, parse_result))
+        initial = _parser_v2_initial_data(draft_id, parse_result)
+        initial.update(is_seized_property=bool(draft.get('seized_applied')),
+                       seized_preset_applied='1' if draft.get('seized_applied') else '')
+        preview_form = ParserV2PreviewForm(initial=initial)
     confidence = parse_result.get('confidence', 0) or 0
 
     payload = (parse_result.get('data') or {}).get('parser_v2_payload') or {}
@@ -541,10 +544,7 @@ def _render_parser_v2_preview(request, draft_id, draft, preview_form=None, objec
         'parse_result': parse_result,
         'insured_objects': insured_objects,
         'dfa_suggestion': payload.get('dfa_suggestion') or '',
-        'seized_applied': bool(draft.get('seized_applied')),
-        'seized_suggested': not draft.get('seized_applied') and is_seized_filename(draft.get('original_filename', '')),
-        'seized_preset': seized_preset_for_form(),
-        'seized_dfa_suffix': SEIZED_DFA_SUFFIX,
+        'seized_suggested': not preview_form['is_seized_property'].value() and is_seized_filename(draft.get('original_filename', '')),
         'batch_size': batch_size,
         'is_batch': batch_size >= 2,
         'has_objects': batch_size >= 1,
@@ -661,7 +661,8 @@ def request_list(request):
     dfa_filter = request.GET.get('dfa_filter', '').strip()
     
     # Начинаем с базового QuerySet
-    queryset = InsuranceRequest.objects.all()
+    request_kind = request.GET.get('request_kind', '')
+    queryset = InsuranceRequest.objects.filter(request_kind_filter(request_kind))
     
     # Применяем фильтр по номеру ДФА с улучшенной обработкой ошибок
     dfa_filter_error = None
@@ -677,7 +678,7 @@ def request_list(request):
             # Проверяем, что после обрезки пробелов строка не пустая
             if dfa_filter:
                 # Применяем фильтр с обработкой исключений базы данных
-                queryset = queryset.filter(dfa_number__icontains=dfa_filter)
+                queryset = queryset.filter(request_dfa_search(dfa_filter))
                 logger.debug(f"Applied DFA filter '{dfa_filter}' by user {request.user.username} | Filter operation")
             else:
                 logger.debug(f"Empty DFA filter after stripping whitespace by user {request.user.username} | Filter operation")
@@ -811,11 +812,13 @@ def request_list(request):
         'current_month': current_month,
         'current_year': current_year,
         'current_dfa_filter': dfa_filter,
+        'current_request_kind': request_kind,
+        'request_kind_choices': REQUEST_KIND_CHOICES,
         'dfa_filter_error': dfa_filter_error,
         # Дополнительные данные для удобства работы с фильтрами
         'current_status': status_filter,
         'current_status_label': status_labels.get(status_filter, ''),
-        'has_filters': bool(branch_filter or month_filter or year_filter or dfa_filter or status_filter),
+        'has_filters': bool(branch_filter or month_filter or year_filter or dfa_filter or status_filter or request_kind),
         'total_requests': paginator.count,
         'branch_counts': branch_counts,
         'total_requests_count': total_requests_count,
@@ -842,7 +845,20 @@ def upload_excel_v2(request):
             messages.error(request, 'Черновик загрузки не найден. Загрузите файл еще раз.')
             return redirect('insurance_requests:upload_excel')
 
-        form = ParserV2PreviewForm(request.POST)
+        post = request.POST
+        if 'seized_preset_applied' not in post and draft.get('seized_applied'):
+            # Старое превью могло оставаться открытым в момент обновления приложения.
+            post = post.copy()
+            post['is_seized_property'] = 'on'
+        checkbox = ParserV2PreviewForm.base_fields['is_seized_property'].widget
+        already_applied = post.get('seized_preset_applied') in {'1', 'True', 'true'}
+        if (checkbox.value_from_datadict(post, {}, 'is_seized_property')
+                and not checkbox.value_from_datadict(post, {}, 'is_pledged_property')
+                and not (already_applied or draft.get('seized_applied'))):
+            # На случай отправки формы без JavaScript.
+            post = post.copy()
+            post.update(preset_for_form(), seized_preset_applied='1')
+        form = ParserV2PreviewForm(post)
         parse_result = draft.get('parse_result', {})
         payload = (parse_result.get('data') or {}).get('parser_v2_payload') or {}
         insured_objects = payload.get('insured_objects') or []
@@ -1024,14 +1040,14 @@ def request_detail(request, pk):
         'request': insurance_request,
         'insurer_kit': _insurer_kit(
             request.user, insurance_request,
-            batch_siblings if compatible_pledge_terms(insurance_request, batch_siblings) else [],
+            batch_siblings if compatible_batch_property_terms(insurance_request, batch_siblings) else [],
         ),
         'status_form': status_form,
         'batch_siblings': batch_siblings,
         'batch_prev': batch_prev,
         'batch_next': batch_next,
         'batch_total': batch_total,
-        'batch_pledge_terms_differ': not compatible_pledge_terms(insurance_request, batch_siblings),
+        'batch_property_terms_differ': not compatible_batch_property_terms(insurance_request, batch_siblings),
         'risk_states': risk_request_states(insurance_request),
         'email_update_required': bool(insurance_request.additional_data.get('email_update_required')),
     })
@@ -1144,8 +1160,8 @@ def export_batch_application(request, pk):
         filename = build_application_filename(insurance_request, batch=True)
         if request.GET.get('kit'):  # комплект для страховщика — понятное имя
             filename = kit_filename(insurance_request, 'batch_application')
-    except DifferentBatchPledgeTerms:
-        messages.warning(request, 'У объектов партии разные условия залога. Скачайте PDF каждого объекта отдельно.')
+    except DifferentBatchPropertyTerms:
+        messages.warning(request, 'У объектов партии разные условия залога или виды имущества. Скачайте PDF каждого объекта отдельно.')
         return redirect('insurance_requests:request_detail', pk=pk)
     except Exception as exc:
         logger.error(
@@ -1314,14 +1330,16 @@ def edit_request(request, pk):
     if request.method == 'POST':
         previous_risks = requested_risks(insurance_request)
         previous_pledge = insurance_request.pledge_terms
+        previous_seized = insurance_request.is_seized_property
         form = InsuranceRequestForm(request.POST, instance=insurance_request)
         if form.is_valid():
             updated_request = form.save()
             changed = (
                 previous_risks != requested_risks(updated_request)
                 or previous_pledge != updated_request.pledge_terms
+                or previous_seized != updated_request.is_seized_property
             )
-            if _sync_email_warning(updated_request, previous_risks) and changed:
+            if _sync_email_warning(updated_request, previous_risks, previous_seized) and changed:
                 messages.warning(
                     request,
                     'Изменились условия запроса страховщикам. Проверьте текст письма и скачайте актуальные документы.',
@@ -1389,7 +1407,7 @@ def _stored_email_risks(additional_data):
     return {key: bool(snapshot[key]) for key in ('rnpk', 'osvr')}
 
 
-def _sync_email_warning(insurance_request, previous_risks):
+def _sync_email_warning(insurance_request, previous_risks, previous_seized):
     """Сверяет условия с сохранённым письмом, оставляя его текст без изменений."""
     if not (insurance_request.email_subject or insurance_request.email_body):
         return False
@@ -1405,8 +1423,10 @@ def _sync_email_warning(insurance_request, previous_risks):
         risks_stale = stored or previous_risks != current_risks
     else:
         risks_stale = risk_snapshot != current_risks
-    stale = risks_stale or pledge_snapshot != current_pledge
-    if stale != stored:
+    seized_snapshot_added = 'email_seized_property' not in additional_data
+    seized_snapshot = additional_data.setdefault('email_seized_property', previous_seized)
+    stale = risks_stale or pledge_snapshot != current_pledge or seized_snapshot != insurance_request.is_seized_property
+    if stale != stored or (seized_snapshot_added and previous_seized != insurance_request.is_seized_property):
         if stale:
             additional_data['email_update_required'] = True
         else:
@@ -1420,6 +1440,7 @@ def _mark_email_current(insurance_request):
     additional_data = dict(insurance_request.additional_data or {})
     additional_data['email_requested_risks'] = requested_risks(insurance_request)
     additional_data['email_pledge_terms'] = insurance_request.pledge_terms
+    additional_data['email_seized_property'] = insurance_request.is_seized_property
     additional_data.pop('email_update_required', None)
     insurance_request.additional_data = additional_data
 
@@ -1444,8 +1465,10 @@ def generate_email(request, pk):
     try:
         email_subject, email_body = _generate_email_content(insurance_request, request.user)
         if insurance_request.email_subject or insurance_request.email_body:
-            compare_pledge = insurance_request.is_pledged_property or bool(
-                (insurance_request.additional_data or {}).get('email_pledge_terms')
+            email_state = insurance_request.additional_data or {}
+            compare_pledge = (
+                insurance_request.is_pledged_property or insurance_request.is_seized_property
+                or bool(email_state.get('email_pledge_terms') or email_state.get('email_seized_property'))
             )
             revision = insurance_request.updated_at.isoformat()
             stale_confirmation = (

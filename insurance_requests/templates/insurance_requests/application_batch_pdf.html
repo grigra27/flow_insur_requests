@@ -17,7 +17,7 @@
 <div class="sec">ОБЪЕКТЫ ПАРТИИ</div>
 <table><tr><td class="obj">
     <div class="obj-name">{{ batch_positions }} поз. · {{ batch_units }} ед.</div>
-    <div class="obj-kind">одна заявка {% if request.is_pledged_property %}клиента{% else %}лизингополучателя{% endif %}, все объекты — в таблице ниже</div>
+    <div class="obj-kind">одна заявка {% if request.is_pledged_property %}клиента{% elif request.is_seized_property %}страхователя{% else %}лизингополучателя{% endif %}, все объекты — в таблице ниже</div>
     <div style="height: 6pt;"></div>
     <div class="cost-k">ОБЩАЯ СТОИМОСТЬ {% if request.is_pledged_property %}ИМУЩЕСТВА{% else %}ПРИОБРЕТЕНИЯ{% endif %}</div>
     <div class="{% if batch_total %}cost-v{% else %}cost-none{% endif %}">{{ batch_total|default:"не у всех объектов указана стоимость" }}</div>
@@ -26,7 +26,7 @@
 
 {% block after_columns %}
 <div style="height: 8pt;"></div>
-<div class="sec">ОБЪЕКТЫ СТРАХОВАНИЯ <span class="sec-note">· по данным {% if request.is_pledged_property %}клиента{% else %}лизингополучателя{% endif %}</span></div>
+<div class="sec">ОБЪЕКТЫ СТРАХОВАНИЯ <span class="sec-note">· по данным {% if request.is_pledged_property %}клиента{% elif request.is_seized_property %}страхователя{% else %}лизингополучателя{% endif %}</span></div>
 <table class="bt" style="width: 262mm;">
     <tr class="head">
         <td style="width: 8mm;">№</td>

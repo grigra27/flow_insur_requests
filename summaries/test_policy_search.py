@@ -83,6 +83,18 @@ class PolicySearchTests(TestCase):
                     [row['summary_id'] for row in rows], [ordinary.pk] if len(params) > 1 else [],
                 )
 
+    def test_seized_twin_cannot_be_selected_by_dfa_inn_id_or_hint(self):
+        ordinary = self.source()
+        seized = self.source(is_seized_property=True)
+        for query in (
+            {'dfa': 'ТС-12345/1', 'inn': '1234567890'},
+            {'q': 'ТС-12345/1', 'summary_ids': str(seized.pk)},
+            {'inn': '1234567890'},
+        ):
+            self.assertEqual([row['summary_id'] for row in self.find(**query)['results']], [ordinary.pk])
+        self.assertEqual(self.find(summary_ids=str(seized.pk))['results'], [])
+        self.assertEqual(self.find(q='ТС-12345/1 Изъятое')['results'], [])
+
     def test_structural_matching_preserves_suffix_boundaries_and_leading_zeroes(self):
         full = self.source('ТС-12345/1')
         exact = self.source('12345-1')

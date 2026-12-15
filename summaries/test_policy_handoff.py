@@ -97,6 +97,25 @@ class PolicyHandoffTests(TestCase):
         self.assertNotContains(detail, 'Оформить последний объект')
         self.assertTrue(get.call_args.args[0].endswith(f'/summaries/{self.summary.pk}/links/'))
 
+    @patch('summaries.services.policy_handoff.requests.get')
+    def test_seized_reclassification_blocks_old_codes_and_keeps_link_by_summary_id(self, get):
+        code = self.code()
+        InsuranceRequest.objects.filter(pk=self.req.pk).update(is_seized_property=True)
+        self.assertEqual(self.client.post(self.start).status_code, 409)
+        self.assertEqual(self.client.get(self.variant).status_code, 409)
+        self.assertEqual(self.service.get(self.lookup, **self.auth).status_code, 409)
+        self.assertEqual(self.exchange(code, **self.auth).status_code, 409)
+        get.return_value = Mock(status_code=200)
+        get.return_value.json.return_value = {
+            'mode': 'common', 'total': 1,
+            'links': [{'policy_id': 25, 'policy_number': 'УЧЕБНЫЙ-25', 'position': 0}],
+        }
+        detail = self.client.get(reverse('summaries:summary_detail', args=[self.summary.pk]))
+        self.assertContains(detail, '/policies/25/')
+        self.assertContains(detail, 'Полис на изъятое имущество оформляется')
+        self.assertNotContains(detail, 'Создать полис')
+        self.assertTrue(get.call_args.args[0].endswith(f'/summaries/{self.summary.pk}/links/'))
+
     def test_private_one_time_exchange_and_expiry(self):
         code = self.code()
         self.assertNotEqual(code, PolicyHandoffCode.objects.get().digest)

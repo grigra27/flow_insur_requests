@@ -4,6 +4,7 @@
 from django import forms
 from django.core.exceptions import ValidationError
 from django.utils import timezone
+from insurance_requests.request_kinds import REQUEST_KIND_CHOICES
 from .models import InsuranceOffer, InsuranceSummary, SummaryTemplate
 from .constants import get_company_choices, is_valid_company_name, get_company_names
 from decimal import Decimal
@@ -648,6 +649,10 @@ class SummaryFilterForm(forms.Form):
         })
     )
 
+    request_kind = forms.ChoiceField(
+        required=False, label='Вид заявки', choices=REQUEST_KIND_CHOICES,
+        widget=forms.Select(attrs={'class': 'form-select'}),
+    )
     start_date = forms.DateField(
         required=False,
         label='Дата с',

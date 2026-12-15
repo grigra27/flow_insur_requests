@@ -18,7 +18,6 @@ from django.utils import timezone
 from insurance_requests.models import InsuranceRequest, RequestFieldEdit
 
 from insurance_requests.plausibility import check_values as check_plausibility
-from insurance_requests.seized import is_seized_filename
 
 from . import parser_edit_reasons
 
@@ -140,15 +139,13 @@ def _reasons_and_forecast(request_values, edits_qs):
     Считается по строкам RequestFieldEdit заявок периода: заявка «с правками», если у неё
     есть хотя бы одна правка на входе (общие правки партии записаны на первую заявку).
     """
-    file_names = {
-        row['pk']: parser_edit_reasons.source_file_name(row['additional_data']) for row in request_values
-    }
+    seized_flags = {row['pk']: row['is_seized_property'] for row in request_values}
     reasons = {}
     kinds_by_request = {}
-    for request_id, field_name, field_label in edits_qs.filter(request_id__in=file_names).values_list(
+    for request_id, field_name, field_label in edits_qs.filter(request_id__in=seized_flags).values_list(
         'request_id', 'field_name', 'field_label'
     ):
-        key = parser_edit_reasons.classify(field_name, file_names.get(request_id, ''))
+        key = parser_edit_reasons.classify(field_name, seized=seized_flags[request_id])
         bucket = reasons.setdefault(key, {'edits': 0, 'requests': set(), 'fields': {}})
         bucket['edits'] += 1
         bucket['requests'].add(request_id)
@@ -168,7 +165,7 @@ def _reasons_and_forecast(request_values, edits_qs):
     kind_order = {'parser': 0, 'scenario': 1, 'other': 2}
     rows.sort(key=lambda row: (kind_order[row['kind']], -row['edits']))
 
-    total = len(file_names)
+    total = len(seized_flags)
     edited = len(kinds_by_request)
     after_parser_fix = sum(1 for kinds in kinds_by_request.values() if kinds & {'scenario', 'other'})
     after_all_fixes = sum(1 for kinds in kinds_by_request.values() if 'other' in kinds)
@@ -182,7 +179,7 @@ def _reasons_and_forecast(request_values, edits_qs):
         'clean_now_percent': _share(edited),
         'clean_after_parser_percent': _share(after_parser_fix),
         'clean_after_all_percent': _share(after_all_fixes),
-        'seized_requests': sum(1 for name in file_names.values() if is_seized_filename(name)),
+        'seized_requests': sum(seized_flags.values()),
     }
     return rows, forecast
 
@@ -278,7 +275,7 @@ def build_payload(filters):
     ]
 
     # Сегментация по шаблону заявки: на каком формате/типе парсер слабее.
-    request_values = list(v2_requests.values('pk', 'additional_data', 'manual_edits_count', 'created_at'))
+    request_values = list(v2_requests.values('pk', 'additional_data', 'manual_edits_count', 'created_at', 'is_seized_property'))
     by_reason, forecast = _reasons_and_forecast(request_values, edits)
     by_format = _segment(request_values, 'application_format', FORMAT_LABELS)
     by_app_type = _segment(request_values, 'application_type', TYPE_LABELS)

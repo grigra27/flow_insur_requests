@@ -90,14 +90,14 @@
             <img src="brand/logo_online_broker.png" style="width: 38mm; height: 15.8mm;">
         </td>
         <td style="vertical-align: middle; padding-left: 4mm; border-left: 0.6pt solid #d9dfdf;">
-            <div class="eyebrow">{% if request.is_pledged_property %}ЗАЛОГОВОЕ ИМУЩЕСТВО{% else %}ЗАЯВКА НА РАСЧЁТ СТРАХОВАНИЯ{% endif %} · {{ type_label|upper }}</div>
+            <div class="eyebrow">{% if request.is_pledged_property %}ЗАЛОГОВОЕ ИМУЩЕСТВО{% elif request.is_seized_property %}ИЗЪЯТОЕ ИМУЩЕСТВО{% else %}ЗАЯВКА НА РАСЧЁТ СТРАХОВАНИЯ{% endif %} · {{ type_label|upper }}</div>
             <div class="doc-title">{{ object_title|truncatechars:90 }}{% if quantity_count %} <span class="qty-pill">&nbsp;× {{ quantity_count }} ед.&nbsp;</span>{% endif %}</div>
             <div class="doc-sub">{{ client_name }}{% if batch_label %} · {{ batch_label }}{% endif %}</div>
         </td>
         <td style="width: 62mm; vertical-align: middle;">
             <div class="annex">
                 <div class="annex-label">ПРИЛОЖЕНИЕ К ЗАПРОСУ</div>
-                <div class="annex-note">Данные {% if request.is_pledged_property %}клиента{% else %}лизингополучателя{% endif %}. Вопросы и срок ответа — в сопроводительном письме.</div>
+                <div class="annex-note">Данные {% if request.is_pledged_property %}клиента{% elif request.is_seized_property %}страхователя{% else %}лизингополучателя{% endif %}. Вопросы и срок ответа — в сопроводительном письме.</div>
             </div>
             <div class="ref">InsFlow № {{ request.pk }} · {{ generated_at }} МСК</div>
         </td>
@@ -124,7 +124,7 @@
 <table>
     <tr>
         <td style="width: 31%; padding-right: 5mm;">
-            <div class="sec">{% if request.is_pledged_property %}УЧАСТНИКИ СТРАХОВАНИЯ{% else %}ЛИЗИНГОПОЛУЧАТЕЛЬ{% endif %}</div>
+            <div class="sec">{% if request.is_pledged_property %}УЧАСТНИКИ СТРАХОВАНИЯ{% elif request.is_seized_property %}РЕКВИЗИТЫ СТРАХОВАТЕЛЯ{% else %}ЛИЗИНГОПОЛУЧАТЕЛЬ{% endif %}</div>
             <table class="kv{% if request.is_pledged_property %} kv-pledge{% endif %}">
                 {% for row in insured_rows %}
                 <tr><td class="l">{{ row.0 }}</td><td class="{% if forloop.first %}vb{% else %}v{% endif %}">{{ row.1 }}</td></tr>
@@ -171,7 +171,7 @@
             {% endblock %}
         </td>
         <td style="width: 31%; padding-left: 5mm;">
-            <div class="sec">УСЛОВИЯ СТРАХОВАНИЯ <span class="sec-note">· по данным {% if request.is_pledged_property %}клиента{% else %}лизингополучателя{% endif %}</span></div>
+            <div class="sec">УСЛОВИЯ СТРАХОВАНИЯ <span class="sec-note">· по данным {% if request.is_pledged_property %}клиента{% elif request.is_seized_property %}страхователя{% else %}лизингополучателя{% endif %}</span></div>
             <table class="kv">
                 {% for row in terms_rows %}
                 <tr><td class="l">{{ row.0 }}</td><td class="vb">{{ row.1 }}</td></tr>
@@ -186,7 +186,7 @@
 <div style="height: 10pt;"></div>
 
 <!-- Параметры и риски — на всю ширину -->
-<div class="sec">ПАРАМЕТРЫ И ДОПОЛНИТЕЛЬНЫЕ РИСКИ <span class="sec-note">· по данным {% if request.is_pledged_property %}клиента{% else %}лизингополучателя{% endif %}</span></div>
+<div class="sec">ПАРАМЕТРЫ И ДОПОЛНИТЕЛЬНЫЕ РИСКИ <span class="sec-note">· по данным {% if request.is_pledged_property %}клиента{% elif request.is_seized_property %}страхователя{% else %}лизингополучателя{% endif %}</span></div>
 <table class="flags">
     {% for line in tile_rows %}
     <tr>

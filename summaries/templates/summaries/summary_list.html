@@ -37,7 +37,7 @@
         <button class="sl-filter-toggle" type="button" data-bs-toggle="collapse" data-bs-target="#filterForm" aria-expanded="false" aria-controls="filterForm">
             <i class="bi bi-funnel"></i>
             <span class="sl-filter-toggle__title">Фильтры сводов</span>
-            <span class="sl-filter-toggle__hint d-none d-md-inline">Поиск, даты, тип, менеджер</span>
+            <span class="sl-filter-toggle__hint d-none d-md-inline">Поиск, вид заявки, даты, менеджер</span>
             <i class="bi bi-chevron-down sl-filter-toggle__icon"></i>
         </button>
     </div>
@@ -46,6 +46,7 @@
     <div class="collapse" id="filterForm">
         <form method="get" id="summary-filter-form" class="sl-filter-form">
             {{ filter_form.branch }}
+            {% if current_sort != "-created_at" %}<input type="hidden" name="sort" value="{{ current_sort }}">{% endif %}
             <div class="row g-3">
                 <div class="col-12 col-md-6 col-lg-4">
                     <label for="{{ filter_form.search.id_for_label }}" class="form-label">{{ filter_form.search.label }}</label>
@@ -70,6 +71,10 @@
                 <div class="col-12 col-md-6 col-lg-4">
                     <label for="{{ filter_form.manager.id_for_label }}" class="form-label">{{ filter_form.manager.label }}</label>
                     {{ filter_form.manager }}
+                </div>
+                <div class="col-12 col-md-6 col-lg-4">
+                    <label for="{{ filter_form.request_kind.id_for_label }}" class="form-label">{{ filter_form.request_kind.label }}</label>
+                    {{ filter_form.request_kind }}
                 </div>
                 <div class="col-12 col-md-6 col-lg-4 sl-filter-actions">
                     <button type="submit" class="btn btn-primary">
@@ -108,6 +113,8 @@
                             <a class="sl-number" href="{% url 'summaries:summary_detail' summary.pk %}"{% if req.is_pledged_property %} title="{{ req.get_display_name }}"{% endif %}>
                                 {% if req.is_pledged_property %}
                                     {{ req.dfa_number }}
+                                {% elif req.is_seized_property %}
+                                    {{ req.dfa_number_for_display|default:"—" }}
                                 {% elif req.item_count and req.item_count > 1 %}
                                     {{ req.dfa_display }}
                                 {% else %}
@@ -116,6 +123,8 @@
                             </a>
                             {% if req.is_pledged_property %}
                                 {% include "insurance_requests/includes/_pledge_badge.html" %}
+                            {% elif req.is_seized_property %}
+                                {% include "insurance_requests/includes/_seized_badge.html" %}
                             {% endif %}
                             {% if req.item_count and req.item_count > 1 %}
                                 <span class="badge summary-list-badge summary-list-badge--batch"
@@ -229,7 +238,7 @@
     <ul class="pagination">
         {% if summaries.has_previous %}
             <li class="page-item">
-                <a class="page-link pagination-link" data-page="{{ summaries.previous_page_number }}" href="?page={{ summaries.previous_page_number }}" aria-label="Предыдущая">
+                <a class="page-link pagination-link" data-page="{{ summaries.previous_page_number }}" href="{% querystring page=summaries.previous_page_number %}" aria-label="Предыдущая">
                     <i class="bi bi-chevron-left"></i>
                 </a>
             </li>
@@ -246,11 +255,11 @@
                 </li>
             {% elif num > summaries.number|add:'-3' and num < summaries.number|add:'3' %}
                 <li class="page-item">
-                    <a class="page-link pagination-link" data-page="{{ num }}" href="?page={{ num }}">{{ num }}</a>
+                    <a class="page-link pagination-link" data-page="{{ num }}" href="{% querystring page=num %}">{{ num }}</a>
                 </li>
             {% elif num == 1 %}
                 <li class="page-item">
-                    <a class="page-link pagination-link" data-page="1" href="?page=1">1</a>
+                    <a class="page-link pagination-link" data-page="1" href="{% querystring page=1 %}">1</a>
                 </li>
                 {% if summaries.number > 4 %}
                     <li class="page-item disabled"><span class="page-link">…</span></li>
@@ -260,14 +269,14 @@
                     <li class="page-item disabled"><span class="page-link">…</span></li>
                 {% endif %}
                 <li class="page-item">
-                    <a class="page-link pagination-link" data-page="{{ summaries.paginator.num_pages }}" href="?page={{ summaries.paginator.num_pages }}">{{ summaries.paginator.num_pages }}</a>
+                    <a class="page-link pagination-link" data-page="{{ summaries.paginator.num_pages }}" href="{% querystring page=summaries.paginator.num_pages %}">{{ summaries.paginator.num_pages }}</a>
                 </li>
             {% endif %}
         {% endfor %}
 
         {% if summaries.has_next %}
             <li class="page-item">
-                <a class="page-link pagination-link" data-page="{{ summaries.next_page_number }}" href="?page={{ summaries.next_page_number }}" aria-label="Следующая">
+                <a class="page-link pagination-link" data-page="{{ summaries.next_page_number }}" href="{% querystring page=summaries.next_page_number %}" aria-label="Следующая">
                     <i class="bi bi-chevron-right"></i>
                 </a>
             </li>

@@ -6,6 +6,7 @@ import logging
 from string import Template
 
 from core.constants import ALLIANCE_LEASING_NAME
+from insurance_requests.seized import seized_dfa_number
 
 logger = logging.getLogger(__name__)
 
@@ -155,6 +156,10 @@ ${lease_term_text}
                 email_body, enabled=template_data['response_template_v2'])
             if data.get('is_pledged_property'):
                 email_body = self._add_pledge_terms(email_body, data)
+            elif data.get('is_seized_property'):
+                greeting, separator, body = email_body.partition('\n\n')
+                marker = 'Запрос относится к страхованию изъятого имущества.'
+                email_body = f'{greeting}{separator}{marker}\n\n{body}' if separator else f'{marker}\n\n{email_body}'
             
             logger.info("Email body generated successfully")
             return email_body
@@ -431,6 +436,8 @@ ${lease_term_text}
         # Получаем значения с fallback для пустых/None значений
         dfa_number = data.get('dfa_number') or 'ДФА не указан'
         branch = data.get('branch') or 'Филиал не указан'
+        if data.get('is_seized_property'):
+            dfa_number = seized_dfa_number(dfa_number)
         pledged = data.get('is_pledged_property')
         default_object = 'Объект страхования не указан' if pledged else 'Предмет лизинга не указан'
         object_display_name = data.get('object_display_name') or default_object

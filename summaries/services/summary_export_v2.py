@@ -290,9 +290,9 @@ class SummaryExportV2Service(SummaryDataService):
             object_text = f'{object_text}\nСтраховые суммы и премии за все {request.source_object_count} ед.'
 
         rows = [
-            ('Заявка №', request.dfa_display if request.is_pledged_property else request.dfa_number),
+            ('Заявка №', request.dfa_display if request.is_pledged_property or request.is_seized_property else request.dfa_number),
             ('Объект страхования', object_text),
-            ('Клиент' if request.is_pledged_property else 'Лизингополучатель', request.client_name),
+            ('Клиент' if request.is_pledged_property or request.is_seized_property else 'Лизингополучатель', request.client_name),
             ('Цели использования', request.usage_purposes or ''),
         ]
         if (summary.notes or '').strip():  # пустое примечание не показываем — строка остаётся пустой
@@ -765,7 +765,8 @@ class SummaryExportV2Service(SummaryDataService):
         pledged = request.is_pledged_property
         return [(title, rows) for title, rows in (
             ('Заявка', keep([
-                ('Залог к ДФА' if pledged else 'Номер ДФА', request.dfa_number),
+                ('Залог к ДФА' if pledged else 'Номер ДФА', request.dfa_number_for_display),
+                ('Вид заявки', 'Изъятое имущество' if request.is_seized_property else None),
                 ('Филиал', strip.get('Филиал')),
                 ('Дата подачи', strip.get('Дата подачи')),
                 ('Объект в партии', ctx['batch_label']),
@@ -820,4 +821,6 @@ def build_filename(summary: InsuranceSummary, is_client_version: bool) -> str:
     prefix = 'client_svod_v2' if is_client_version else 'full_svod_v2'
     if summary.request.is_pledged_property:
         prefix += '_zalog'
+    elif summary.request.is_seized_property:
+        prefix += '_seized'
     return f'{prefix}_{digits}_{date.today():%d_%m_%Y}.xlsx'
