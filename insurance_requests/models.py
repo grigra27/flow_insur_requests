@@ -407,6 +407,10 @@ class InsuranceRequest(models.Model):
     )
     property_kind_version = models.PositiveBigIntegerField(default=0, db_default=0, editable=False)
     is_seized_property = models.BooleanField(default=False, db_default=False, verbose_name='Изъятое имущество')
+    is_attachment_equipment = models.BooleanField(
+        default=False, db_default=False, verbose_name='Навесное оборудование спецтехники',
+        help_text='Используется, если имущество необходимо страховать по правилам страхования навесного оборудования спецтехники.',
+    )
     is_pledged_property = models.BooleanField(default=False, verbose_name='Залоговое имущество')
     request_insurance_sum_from_insurers = models.BooleanField(
         default=False, verbose_name='Запросить страховую сумму у страховщиков',
@@ -449,12 +453,29 @@ class InsuranceRequest(models.Model):
         ]
         constraints = [
             models.CheckConstraint(
+                condition=models.Q(is_attachment_equipment=False) | models.Q(insurance_type='страхование имущества'),
+                name='request_attachment_equipment_requires_property',
+                violation_error_message='Навесное оборудование выбирается для вида «страхование имущества».',
+            ),
+            models.CheckConstraint(
                 condition=~(models.Q(is_seized_property=True) & models.Q(is_pledged_property=True)),
                 name='request_exclusive_property_kind',
                 violation_error_message='Выберите только один вид имущества: изъятое или залоговое.',
             ),
         ]
     
+    @property
+    def insurance_type_for_documents(self):
+        if self.is_attachment_equipment:
+            return 'страхование навесного оборудования спецтехники'
+        return self.insurance_type
+
+    @property
+    def ordinary_lessor_policyholder(self):
+        if self.insured_party == 'lessor' and not (self.is_pledged_property or self.is_seized_property):
+            return ALLIANCE_LEASING_NAME
+        return ''
+
     @property
     def dfa_number_for_display(self):
         if self.is_seized_property:
@@ -1062,6 +1083,7 @@ class InsuranceRequest(models.Model):
             'object_summary': self.object_summary,
             'object_description': self.object_description,
             'dfa_number': self.dfa_number,
+            'is_attachment_equipment': self.is_attachment_equipment,
             'is_pledged_property': self.is_pledged_property,
             'is_seized_property': self.is_seized_property,
             'insured_party': self.insured_party,

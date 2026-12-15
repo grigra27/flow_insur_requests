@@ -75,6 +75,10 @@
                     <div class="alert alert-danger mt-3 mb-0">{% for error in form.excel_file.errors %}<div>{{ error }}</div>{% endfor %}</div>
                     {% endif %}
 
+                    <label class="up-seized" for="{{ form.is_attachment_equipment.id_for_label }}">
+                        {{ form.is_attachment_equipment }}
+                        <span><b>{{ form.is_attachment_equipment.label }}</b><small>{{ form.is_attachment_equipment.help_text }} Если в файле несколько позиций, отметьте нужные после загрузки.</small></span>
+                    </label>
                     <label class="up-seized" for="{{ form.seized_mode.id_for_label }}">
                         {{ form.seized_mode }}
                         <span><b>{{ form.seized_mode.label }}</b><small>{{ form.seized_mode.help_text }}</small></span>

@@ -433,6 +433,7 @@
                                 {% elif request.is_seized_property %}
                                     {% include "insurance_requests/includes/_seized_badge.html" %}
                                 {% endif %}
+                                {% if request.is_attachment_equipment %}{% include "insurance_requests/includes/_attachment_badge.html" %}{% endif %}
                                 {% if request.item_count and request.item_count > 1 %}
                                     {% if request.item_no == 1 %}
                                         <span class="request-list-badge request-list-badge--batch"

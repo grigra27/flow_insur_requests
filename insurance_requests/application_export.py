@@ -135,12 +135,18 @@ def _insured_rows(r):
             ('Страхователь', _text(r.pledge_policyholder)),
             ('Выгодоприобретатель', r.pledge_beneficiary),
         ]
+    elif r.ordinary_lessor_policyholder:
+        parties = [
+            ('Страхователь', r.ordinary_lessor_policyholder),
+            ('Лизингополучатель', _text(r.client_name)),
+        ]
+    requisites = ' лизингополучателя' if r.ordinary_lessor_policyholder else ''
     return _rows([*parties,
-        ('ИНН', _text(r.inn)),
-        ('Дата рождения (ИП)', _date(r.birth_date)),
-        ('Юридический адрес', _text(r.legal_address)),
-        ('Почтовый адрес', postal),
-        ('Вид деятельности', _text(r.business_activity)),
+        (f'ИНН{requisites}', _text(r.inn)),
+        (f'Дата рождения (ИП){requisites}', _date(r.birth_date)),
+        (f'Юридический адрес{requisites}', _text(r.legal_address)),
+        (f'Почтовый адрес{requisites}', postal),
+        (f'Вид деятельности{requisites}', _text(r.business_activity)),
     ])
 
 
@@ -187,13 +193,14 @@ def _terms_rows(r):
         determination = 'По предложению страховщика'
         insurance_sum = f'{determination} · {insurance_sum}' if insurance_sum else determination
     return _rows([
-        ('Тип страхования', _capitalize(_text(r.insurance_type))),
+        ('Тип страхования', None if r.is_attachment_equipment else _capitalize(_text(r.insurance_type))),
         ('Срок страхования', _capitalize(_text(r.insurance_period)) or ('Не указан' if r.is_pledged_property else None)),
         ('Договор лизинга', _text(r.lease_term_display)),
         ('Территория', _text(r.insurance_territory)),
         ('Франшиза', _franchise(r)),
         ('Уплата премии', _premium(r)),
-        ('Страхователь', None if r.is_pledged_property else _display(r, 'insured_party')),
+        ('Страхователь', None if r.is_pledged_property or r.ordinary_lessor_policyholder
+         else _display(r, 'insured_party')),
         ('Страховая сумма', insurance_sum),
         ('Банк-кредитор', _text(r.creditor_bank)),
         ('Место расположения', _display(r, 'property_location_right_holder')),
@@ -278,7 +285,7 @@ def build_application_context(insurance_request) -> dict:
     return {
         'request': r,
         'title': r.get_badged_display_name(),
-        'type_label': _text(r.insurance_type) or '',
+        'type_label': _text(r.insurance_type_for_documents) or '',
         'object_title': title,
         'object_kind': ' · '.join(kind),
         'client_name': _text(r.client_name),
@@ -337,6 +344,8 @@ def compatible_batch_property_terms(insurance_request, members):
     seized_terms = seized_document_terms(insurance_request) if insurance_request.is_seized_property else None
     return all(
         member.pledge_terms == terms and member.is_seized_property == insurance_request.is_seized_property
+        and member.insurance_type_for_documents == insurance_request.insurance_type_for_documents
+        and member.ordinary_lessor_policyholder == insurance_request.ordinary_lessor_policyholder
         and (seized_terms is None or seized_document_terms(member) == seized_terms)
         for member in members
     )
@@ -355,7 +364,7 @@ def build_batch_application_context(insurance_request) -> dict:
     """
     members = batch_members(insurance_request)
     if not compatible_batch_property_terms(insurance_request, members):
-        raise DifferentBatchPropertyTerms('У объектов партии различаются виды имущества или условия залога.')
+        raise DifferentBatchPropertyTerms('У объектов партии различаются виды страхования, страхователи или условия оформления имущества.')
     context = build_application_context(insurance_request)
 
     rows, units, total, currencies, total_known = [], 0, Decimal('0'), set(), True
@@ -418,13 +427,13 @@ def kit_filename(insurance_request, kind: str) -> str:
         insurance_request.dfa_display if insurance_request.is_pledged_property or insurance_request.is_seized_property
         else insurance_request.dfa_number or f'заявка {insurance_request.pk}'
     ).replace('/', '-').replace('\\', '-')
-    if kind == 'application':
-        return f'Заявка — {dfa}.pdf'
-    if kind == 'batch_application':
-        return f'Заявка на партию — {dfa}.pdf'
     suffix = ''
     if (insurance_request.item_count or 0) > 1:
         suffix = f' (объект {insurance_request.item_no} из {insurance_request.item_count})'
+    if kind == 'application':
+        return f'Заявка — {dfa}{suffix}.pdf'
+    if kind == 'batch_application':
+        return f'Заявка на партию — {dfa}.pdf'
     return f'Ответ страховщика — {dfa}{suffix}.xlsx'
 
 

@@ -9,6 +9,9 @@
 <div class="alert alert-warning mt-3">Параметры ранее отправленной заявки изменились. Проверьте полученные предложения и действующую связь с «Полисами», если они есть.</div>
 {% endif %}
 
+{% if summary.request.additional_data.quote_offer_review_required %}
+<div class="alert alert-warning mt-3">Условия запроса изменились. Проверьте, соответствуют ли полученные предложения текущим условиям.</div>
+{% endif %}
 {% csrf_token %}
 <div class="sd-page">
 <div class="sd-head">
@@ -21,6 +24,7 @@
             {% elif summary.request.is_seized_property %}
                 {% include "insurance_requests/includes/_seized_badge.html" %}
             {% endif %}
+            {% if summary.request.is_attachment_equipment %}{% include "insurance_requests/includes/_attachment_badge.html" %}{% endif %}
         </div>
         <div class="sd-head__sub">
             <b>{{ summary.request.client_name }}</b>{% with object_summary=summary.request.object_summary_without_source_count %}{% if object_summary %} · {{ object_summary }}{% endif %}{% endwith %}
@@ -66,7 +70,7 @@
                 {% endif %}
                 <dl class="sd-kv">
                     <div><dt>Филиал</dt><dd>{% if summary.branch %}{{ summary.branch|branch_badge }}{% else %}Не указан{% endif %}</dd></div>
-                    <div><dt>Тип страхования</dt><dd>{{ summary.request.insurance_type }}</dd></div>
+                    <div><dt>Тип страхования</dt><dd>{{ summary.request.insurance_type_for_documents }}</dd></div>
                     {% if summary.request.inn %}
                     <div><dt>ИНН</dt><dd>{{ summary.request.inn }}</dd></div>
                     {% endif %}

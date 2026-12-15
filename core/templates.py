@@ -54,7 +54,7 @@ class EmailTemplateGenerator:
     
     DEFAULT_TEMPLATE = """Коллеги, добрый день!
 
-Высылаем заявку на расчет тарифов ${ins_type}${casco_type_ce}
+Высылаем заявку на расчет ${quote_noun} ${ins_type}${casco_type_ce}
 ${franshiza_text}${installment_text}${avtozapusk_text}${transportation_text}${construction_work_text}${rnpk_text}${osvr_text}${equipment_assembly_text}
 Необходимый период страхования: ${insurance_period_text}.
 ${lease_term_text}
@@ -156,10 +156,21 @@ ${lease_term_text}
                 email_body, enabled=template_data['response_template_v2'])
             if data.get('is_pledged_property'):
                 email_body = self._add_pledge_terms(email_body, data)
-            elif data.get('is_seized_property'):
-                greeting, separator, body = email_body.partition('\n\n')
-                marker = 'Запрос относится к страхованию изъятого имущества.'
-                email_body = f'{greeting}{separator}{marker}\n\n{body}' if separator else f'{marker}\n\n{email_body}'
+            else:
+                paragraphs = []
+                if data.get('insured_party') == 'lessor':
+                    paragraphs.append(self._lessor_notice(data))
+                    if not data.get('is_seized_property'):
+                        email_body = email_body.replace('ИНН клиента –', 'ИНН лизингополучателя –', 1)
+                if data.get('is_seized_property'):
+                    paragraphs.append('Запрос относится к страхованию изъятого имущества.')
+                    email_body = (
+                        email_body.replace('осмотра предмета лизинга', 'осмотра изъятого имущества')
+                        .replace(' от поставщика к лизингополучателю.', '.')
+                        .replace('на площадке ЛП по установке', 'на площадке по установке')
+                    )
+                if paragraphs:
+                    email_body = self._after_greeting(email_body, '\n\n'.join(paragraphs))
             
             logger.info("Email body generated successfully")
             return email_body
@@ -167,6 +178,26 @@ ${lease_term_text}
         except Exception as e:
             logger.error(f"Error generating email body: {str(e)}")
             raise
+
+    @staticmethod
+    def _lessor_notice(data):
+        operation = ''
+        if not data.get('is_seized_property'):
+            operation = {
+                'КАСКО': ' Лизингополучатель является эксплуатантом транспортного средства.',
+                'страхование спецтехники': ' Лизингополучатель является эксплуатантом спецтехники.',
+            }.get(data.get('insurance_type'), '')
+        return (
+            f'Обращаем особое внимание, что страхователем по данному договору страхования выступает '
+            f'{ALLIANCE_LEASING_NAME}.{operation} Просим подготовить страховое предложение с учетом данного условия.'
+        )
+
+    @staticmethod
+    def _after_greeting(body, notice):
+        greeting, separator, content = body.partition('\n\n')
+        if separator:
+            return f'{greeting}{separator}{notice}\n\n{content}'
+        return f'{notice}\n\n{body}'
 
     @staticmethod
     def _add_pledge_terms(body, data):
@@ -186,14 +217,14 @@ ${lease_term_text}
             f'Страхователь — {holder}.',
             f'Выгодоприобретатель — {ALLIANCE_LEASING_NAME}.',
         ]
+        if data.get('insured_party') == 'lessor':
+            lines.insert(0, lines.pop(2))
         if data.get('request_insurance_sum_from_insurers'):
             lines.append(
                 'Просим указать страховую сумму, по которой ваша страховая компания '
                 'готова принять указанное имущество на страхование.'
             )
-        block = '\n'.join(lines)
-        greeting, separator, request = body.partition('\n\n')
-        return f'{greeting}{separator}{block}\n\n{request}' if separator else f'{block}\n\n{body}'
+        return EmailTemplateGenerator._after_greeting(body, '\n'.join(lines))
     
     def _apply_response_template_v2(self, email_body: str, enabled: bool = None) -> str:
         """При включённом шаблоне ответа V2 — ссылка на приложенный шаблон вместо просьб ответить письмом."""
@@ -235,6 +266,13 @@ ${lease_term_text}
         # Получаем расширенное описание типа страхования
         insurance_type = data.get('insurance_type', 'КАСКО')
         insurance_description = self._get_insurance_type_description(insurance_type)
+        attachment = data.get('is_attachment_equipment')
+        if attachment:
+            insurance_description = (
+                'по Правилам страхования навесного оборудования спецтехники. '
+                'Просим Вас указать перечень рисков, включенных в предложенный тариф. '
+                'Перечень рисков укажите в поле «Примечание» шаблона ответа.'
+            )
         
         # Получаем текстовое описание периода страхования
         insurance_period_text = self._format_insurance_period_text(data)
@@ -246,6 +284,7 @@ ${lease_term_text}
             'response_template_v2', getattr(settings, 'RESPONSE_TEMPLATE_V2_FOR_ALL', False))
         template_data = {
             'ins_type': insurance_description,
+            'quote_noun': 'тарифа' if attachment else 'тарифов',
             'inn': data.get('inn', '[ИНН не указан]'),
             'insurance_period_text': insurance_period_text,
             'lease_term_text': self._format_lease_term_text(data),
@@ -364,6 +403,8 @@ ${lease_term_text}
                     '«Ответ страховщика».\n'
                 )
         
+        if attachment and template_data['casco_type_ce']:
+            template_data['casco_type_ce'] = '\n' + template_data['casco_type_ce']
         return template_data
     
     def _format_lease_term_text(self, data: Dict[str, Any]) -> str:
@@ -460,6 +501,10 @@ ${lease_term_text}
         if sequence_number is not None:
             logger.debug(f"sequence_number parameter is deprecated and ignored: {sequence_number}")
         
+        attachment = data.get('is_attachment_equipment')
         if pledged:
-            return f'заявка — залог к {dfa_number} — {branch} — {object_display_name} — {insurance_period}'
+            marker = ' — навесное оборудование' if attachment else ''
+            return f'заявка — залог к {dfa_number}{marker} — {branch} — {object_display_name} — {insurance_period}'
+        if attachment:
+            return f'Заявка — навесное оборудование — ДФА {dfa_number} — {branch} — {object_display_name} — {insurance_period}'
         return f"заявка {dfa_number} - {branch} - {object_display_name} - {insurance_period}"

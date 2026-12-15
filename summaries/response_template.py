@@ -389,7 +389,7 @@ def _write_request_strip(ws, row: int, request) -> None:
     ws.merge_cells(f"A{row}:J{row}")
     if request is not None:
         parts = [f"Запрос {request.dfa_number}" if getattr(request, 'dfa_number', '') else "Запрос",
-                 getattr(request, 'insurance_type', '') or '',
+                 getattr(request, 'insurance_type_for_documents', getattr(request, 'insurance_type', '')) or '',
                  getattr(request, 'object_summary', '') or '']
         if getattr(request, 'is_seized_property', False):
             parts[0] = f'Запрос {request.dfa_display}'
@@ -517,6 +517,9 @@ def build_v2(request=None, summary_id: Optional[int] = None) -> bytes:
     title = f"Ответ страховой компании на запрос {dfa}" if dfa else "Ответ страховой компании на запрос котировки"
     _write_base_block(ws, title)
 
+    if getattr(request, 'is_attachment_equipment', False):
+        ws['D2'] = 'Примечание\nПеречень рисков по тарифу'
+        ws['D2'].alignment = Alignment(horizontal='right', vertical='top', wrap_text=True, indent=1)
     _write_request_strip(ws, 12, request)
     row = 14
     names, validations = {}, []

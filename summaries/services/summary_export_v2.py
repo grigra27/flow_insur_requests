@@ -277,6 +277,8 @@ class SummaryExportV2Service(SummaryDataService):
         value_end = cols['numbers_last']
 
         ws['A1'] = 'Свод котировок и условий'
+        if request.is_attachment_equipment:
+            ws['A1'] = 'Свод котировок и условий · навесное оборудование'
         ws['A1'].font = _font(self.fs['title'], bold=True, color=self.palette['title'])
         ws.row_dimensions[1].height = 28
         ws['A2'] = f'от {timezone.localdate():%d.%m.%Y}'
@@ -769,12 +771,14 @@ class SummaryExportV2Service(SummaryDataService):
             ('Заявка', keep([
                 ('Залог к ДФА' if pledged else 'Номер ДФА', request.dfa_number_for_display),
                 ('Вид заявки', 'Изъятое имущество' if request.is_seized_property else None),
+                ('Вид страхования', ctx['type_label'] if request.is_attachment_equipment else None),
                 ('Филиал', strip.get('Филиал')),
                 ('Дата подачи', strip.get('Дата подачи')),
                 ('Объект в партии', ctx['batch_label']),
                 ('Менеджер лизинговой компании', request.manager_name),
             ])),
-            ('Участники страхования' if pledged else 'Лизингополучатель', keep(ctx['insured_rows'])),
+            ('Участники страхования' if pledged or request.ordinary_lessor_policyholder
+             else 'Страхователь' if request.is_seized_property else 'Лизингополучатель', keep(ctx['insured_rows'])),
             ('Объект страхования' if pledged else 'Предмет лизинга', keep(object_rows)),
             ('Условия страхования', keep([
                 *terms,
