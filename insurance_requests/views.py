@@ -1260,7 +1260,7 @@ def export_batch_application(request, pk):
         if request.GET.get('kit'):  # комплект для страховщика — понятное имя
             filename = kit_filename(insurance_request, 'batch_application')
     except DifferentBatchPropertyTerms:
-        messages.warning(request, 'У объектов партии различаются виды страхования, страхователи или условия оформления имущества. Скачайте PDF каждого объекта отдельно.')
+        messages.warning(request, 'У объектов партии разные условия залога, виды имущества, виды страхования или страхователи. Скачайте PDF каждого объекта отдельно.')
         return redirect('insurance_requests:request_detail', pk=pk)
     except Exception as exc:
         logger.error(
@@ -1763,7 +1763,9 @@ def preview_email(request, pk):
             return redirect('insurance_requests:request_detail', pk=pk)
     else:
         # Если письмо еще не сгенерировано, генерируем его
-        if not (insurance_request.email_subject or insurance_request.email_body):
+        if not insurance_request.email_body and (
+            not insurance_request.email_subject or not _email_quote_terms_changed(insurance_request)
+        ):
             email_subject, email_body = _generate_email_content(insurance_request, request.user)
             insurance_request.email_subject = email_subject
             insurance_request.email_body = email_body

@@ -230,6 +230,8 @@ class AttachmentWorkflowTests(TestCase):
         self.assertTrue(source.additional_data['quote_resend_required'])
         self.assertContains(self.client.get(reverse('summaries:summary_detail', args=[summary.pk])), 'соответствуют ли полученные предложения')
         self.assertEqual(self.client.post(self.url('send_email', source)).status_code, 409)
+        status_url = self.url('change_request_status', source)
+        self.assertEqual(self.client.post(status_url, {'status': 'emails_sent'}).status_code, 409)
         self.assertEqual(self.client.post(preview_url, {
             'confirmed_revision': opened, 'email_subject': 'Тема', 'email_body': 'Изменение со старой страницы',
         }).status_code, 409)
@@ -252,7 +254,7 @@ class AttachmentWorkflowTests(TestCase):
         self.assertEqual(source.inn, '1234567890')
         self.assertEqual(source.property_kind_version, 0)
         self.assertTrue(source.additional_data['quote_resend_required'])
-        self.assertTrue(self.client.post(self.url('send_email', source)).json()['success'])
+        self.assertTrue(self.client.post(status_url, {'status': 'emails_sent'}).json()['success'])
         source.refresh_from_db()
         self.assertNotIn('quote_resend_required', source.additional_data)
         self.assertTrue(InsuranceOffer.objects.filter(pk=offer.pk, summary=summary).exists())
