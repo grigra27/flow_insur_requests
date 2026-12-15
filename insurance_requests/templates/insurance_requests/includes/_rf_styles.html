@@ -71,6 +71,11 @@
 .rf-toggle:has(input:checked) { color: #fff; border-color: transparent; }
 .rf-toggle--pledge:has(input:checked) { background: var(--app-primary); }
 .rf-toggle--seized:has(input:checked) { background: #8f3510; }
+.rf-attachment { grid-column: 1 / -1; }
+.rf-toggle--attachment:has(input:checked) { background: #0dcaf0; color: #212529; }
+form:has(select[name="insurance_type"]):not(:has(select[name="insurance_type"] option[value="страхование имущества"]:checked))
+    .rf-attachment:not(:has(input:checked)) { display: none; }
+
 .rf-toggle:has(input:disabled) { opacity: .65; cursor: default; }
 .rf-toggle--installment:has(input:checked) { background: #0dcaf0; color: #212529; }
 .rf-toggle--autostart:has(input:checked) { background: #6f42c1; }

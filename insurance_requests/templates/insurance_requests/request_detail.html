@@ -18,6 +18,10 @@
             {% elif request.is_seized_property %}
                 {% include "insurance_requests/includes/_seized_badge.html" %}
             {% endif %}
+            {% if request.is_attachment_equipment %}{% include "insurance_requests/includes/_attachment_badge.html" %}{% endif %}
+            {% if request.insured_party == 'lessor' %}
+                <span class="badge rounded-pill bg-primary text-white"><i class="bi bi-person-check" aria-hidden="true"></i> Страхователь — лизингодатель</span>
+            {% endif %}
             {% if request.item_count and request.item_count > 1 %}
                 <span class="rq-chip rq-chip--batch"><i class="bi bi-collection"></i> Партия {{ request.item_no }}/{{ request.item_count }}</span>
             {% endif %}
@@ -52,6 +56,14 @@
 {% if request.additional_data.seized_offer_review_required %}
 <div class="alert alert-warning">Параметры ранее отправленной заявки изменились. Проверьте полученные предложения и действующую связь с «Полисами», если они есть.</div>
 {% endif %}
+{% if request.additional_data.quote_offer_review_required %}
+<div class="alert alert-warning">Условия запроса изменились. Если предложения уже получены, проверьте их соответствие текущим условиям.</div>
+{% endif %}
+{% if request.additional_data.quote_resend_required %}
+<div class="alert alert-warning" id="quote-resend-warning">По заявке ранее были отправлены запросы. Направьте актуализированное письмо и документы, затем подтвердите статус «Письма отправлены».</div>
+{% elif email_update_required %}
+<div class="alert alert-warning">Перед использованием комплекта проверьте письмо и скачайте актуальные документы.</div>
+{% endif %}
 {% if request.item_count and request.item_count > 1 %}
 <!-- Навигатор партии: все объекты одной загрузки, текущий выделен -->
 <section class="rq-batchnav">
@@ -79,7 +91,7 @@
         </div>
     </div>
     {% if batch_property_terms_differ %}
-    <div class="rq-batchnav__caption">У объектов партии разные условия залога или виды имущества. Скачайте PDF каждого объекта отдельно.</div>
+    <div class="rq-batchnav__caption">У объектов партии разные условия залога, виды имущества, виды страхования или страхователи. Скачайте PDF каждого объекта отдельно.</div>
     {% elif batch_siblings %}
     <div class="rq-batchnav__caption">Все объекты партии</div>
     {% else %}
@@ -106,7 +118,7 @@
 <div class="rq-kpis">
     <div class="rq-kpi">
         <div class="rq-label">Страхование</div>
-        <div class="rq-kpi__value">{{ request.insurance_type }}</div>
+        <div class="rq-kpi__value">{{ request.insurance_type_for_documents }}</div>
         <div class="rq-kpi__sub">{{ request.insurance_period|default:"Период не указан" }}{% if request.lease_duration_label %} · договор лизинга {{ request.lease_duration_label }}{% endif %}</div>
     </div>
     <div class="rq-kpi">
@@ -176,7 +188,7 @@
 
                 {% if request.legal_address or request.postal_address or request.business_activity or request.birth_date %}
                 <div class="rq-section">
-                    <div class="rq-section__title">Реквизиты страхователя</div>
+                    <div class="rq-section__title">{% if request.ordinary_lessor_policyholder %}Реквизиты лизингополучателя{% elif request.is_pledged_property %}Реквизиты клиента{% else %}Реквизиты страхователя{% endif %}</div>
                     <dl class="rq-kv rq-kv--2">
                         {% if request.legal_address %}<div><dt>Юридический адрес</dt><dd>{{ request.legal_address }}</dd></div>{% endif %}
                         {% if request.postal_address %}<div><dt>Почтовый адрес</dt><dd>{{ request.postal_address }}</dd></div>{% endif %}
@@ -215,14 +227,14 @@
                 <div class="rq-section">
                     <div class="rq-section__title">Условия страхования</div>
                     <dl class="rq-kv">
-                        <div><dt>Тип страхования</dt><dd>{{ request.insurance_type }}</dd></div>
+                        <div><dt>Тип страхования</dt><dd>{{ request.insurance_type_for_documents }}</dd></div>
                         <div><dt>Срок страхования</dt><dd>{{ request.insurance_period|default:"Период не указан" }}</dd></div>
                         <div><dt>Договор лизинга</dt><dd>{{ request.lease_term_display|default:"Сроки не указаны" }}</dd></div>
                         <div>
                             <dt>Порядок оплаты премии</dt>
                             <dd>{% if request.premium_frequency %}{{ request.get_premium_frequency_display }}{% elif request.has_installment %}Рассрочка{% else %}Не указано{% endif %}</dd>
                         </div>
-                        {% if request.insured_party and not request.is_pledged_property %}<div><dt>Страхователь</dt><dd>{{ request.get_insured_party_display }}</dd></div>{% endif %}
+                        {% if request.insured_party and not request.is_pledged_property %}<div><dt>Страхователь</dt><dd>{{ request.ordinary_lessor_policyholder|default:request.get_insured_party_display }}</dd></div>{% endif %}
                         {% if request.insured_sum_type %}<div><dt>Тип страховой суммы</dt><dd>{{ request.get_insured_sum_type_display }}</dd></div>{% endif %}
                         <div><dt>Франшиза</dt><dd>{{ request.franchise_display }}</dd></div>
                         <div><dt>Банк-кредитор</dt><dd>{{ request.creditor_bank|default:"Не указано" }}</dd></div>
@@ -879,7 +891,9 @@ document.addEventListener('DOMContentLoaded', function () {
 
             const newStatus = statusSelect.value;
             const currentStatus = statusSelect.dataset.currentStatus || '{{ request.status }}';
-            if (newStatus === currentStatus) {
+            const resendNotice = document.getElementById('quote-resend-warning');
+            const confirmingResend = resendNotice && newStatus === 'emails_sent';
+            if (newStatus === currentStatus && !confirmingResend) {
                 return;
             }
 
@@ -899,6 +913,7 @@ document.addEventListener('DOMContentLoaded', function () {
             .then(response => response.json())
             .then(data => {
                 if (data.success) {
+                    if (confirmingResend) resendNotice.remove();
                     updateStatusBadges(data.new_status, data.new_status_display);
                     refreshSummarySection();
                     statusSelect.dataset.currentStatus = data.new_status;

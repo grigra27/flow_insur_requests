@@ -25,6 +25,9 @@
             </div>
         </div>
         <script src="{% static 'js/request-pledge.js' %}?v=2" defer></script>
+        {% if not has_objects %}
+        <div class="mb-3">{% include "insurance_requests/includes/_attachment_checkbox.html" with field=form.is_attachment_equipment %}</div>
+        {% endif %}
         <div class="mb-3" id="rf-seized">
             <label class="rf-toggle rf-toggle--seized">{{ form.is_seized_property }}<span>{{ form.is_seized_property.label }}</span></label>
             <div class="rf-help">Выберите один вид имущества. Чтобы переключиться между залогом и изъятым, сначала снимите текущую отметку.</div>
@@ -96,7 +99,7 @@
 
 <!-- Реквизиты страхователя -->
 <div class="card rf-card">
-    <div class="card-header"><h6 class="mb-0" id="rf-client-details-title">{% if form.is_pledged_property.value %}Реквизиты клиента{% else %}Реквизиты страхователя{% endif %}</h6></div>
+    <div class="card-header"><h6 class="mb-0" id="rf-client-details-title">{% if form.is_pledged_property.value %}Реквизиты клиента{% elif form.insured_party.value == 'lessor' and not form.is_seized_property.value %}Реквизиты лизингополучателя{% else %}Реквизиты страхователя{% endif %}</h6></div>
     <div class="card-body rf-grid">
         {% include "insurance_requests/includes/_rf_field.html" with f=form.legal_address span=2 %}
         {% include "insurance_requests/includes/_rf_field.html" with f=form.postal_address span=2 %}

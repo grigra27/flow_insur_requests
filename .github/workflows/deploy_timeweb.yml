@@ -67,7 +67,7 @@ jobs:
         DB_HOST: 127.0.0.1
         DB_PORT: '5432'
         ENABLE_HTTPS: 'False'
-      run: python manage.py test summaries.test_equipment_assembly_block summaries.test_policy_search summaries.test_policy_handoff insurance_requests.test_pledged_property.PledgeMigrationTests insurance_requests.test_seized.SeizedMigrationTests --noinput
+      run: python manage.py test summaries.test_equipment_assembly_block summaries.test_policy_search summaries.test_policy_handoff insurance_requests.test_pledged_property.PledgeMigrationTests insurance_requests.test_seized.SeizedMigrationTests insurance_requests.test_attachment_equipment.AttachmentMigrationTests --noinput
 
   build-and-deploy:
     if: github.ref == 'refs/heads/main'

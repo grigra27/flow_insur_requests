@@ -169,6 +169,8 @@ class ParserV2ExcelUploadForm(forms.Form):
             'accept': '.xls,.xlsx,.xltx',
         })
     )
+    is_attachment_equipment = InsuranceRequest._meta.get_field('is_attachment_equipment').formfield()
+
     seized_mode = forms.BooleanField(
         required=False,
         label='Изъятое имущество (страхует лизингодатель)',
@@ -241,6 +243,8 @@ class PropertyKindFieldsMixin:
 
     def clean(self):
         cleaned = super().clean()
+        if cleaned.get('is_attachment_equipment') and cleaned.get('insurance_type') != 'страхование имущества':
+            self.add_error('is_attachment_equipment', 'Навесное оборудование выбирается для вида «страхование имущества».')
         if cleaned.get('is_seized_property'):
             if cleaned.get('is_pledged_property'):
                 self.add_error('is_seized_property', 'Выберите только один вид имущества: изъятое или залоговое.')
@@ -271,6 +275,8 @@ class ParserV2PreviewForm(PropertyKindFieldsMixin, forms.Form):
     """Editable best-effort preview before creating a request from Parser V2."""
 
     draft_id = forms.CharField(widget=forms.HiddenInput)
+    is_attachment_equipment = InsuranceRequest._meta.get_field('is_attachment_equipment').formfield()
+
     seized_preset_applied = forms.BooleanField(required=False, widget=forms.HiddenInput)
     client_name = forms.CharField(label='Клиент', required=False, widget=forms.TextInput(attrs={'class': 'form-control'}))
     inn = forms.CharField(label='ИНН', required=False, widget=forms.TextInput(attrs={'class': 'form-control'}))
@@ -517,6 +523,7 @@ class ParserV2PreviewForm(PropertyKindFieldsMixin, forms.Form):
             'lease_end_date': cleaned.get('lease_end_date') or None,
             # Stage 2.3 — deal / insurance parameters
             'insured_party': insured_party,
+            'is_attachment_equipment': cleaned.get('is_attachment_equipment', False),
             'is_pledged_property': cleaned['is_pledged_property'],
             'is_seized_property': cleaned['is_seized_property'],
             'request_insurance_sum_from_insurers': cleaned['request_insurance_sum_from_insurers'],
@@ -558,6 +565,8 @@ class ParserV2ObjectForm(forms.Form):
     fields here. The `skip` checkbox lets the operator drop a sibling before
     it is created.
     """
+
+    is_attachment_equipment = InsuranceRequest._meta.get_field('is_attachment_equipment').formfield()
 
     skip = forms.BooleanField(
         label='Не создавать эту заявку',
@@ -619,6 +628,7 @@ class ParserV2ObjectForm(forms.Form):
             or ''
         )[:5000]
         return {
+            'is_attachment_equipment': cleaned['is_attachment_equipment'],
             'brand': cleaned.get('brand') or None,
             'model': cleaned.get('model') or None,
             'condition': cleaned.get('condition') or None,
@@ -639,7 +649,7 @@ ParserV2ObjectFormSet = forms.formset_factory(
 )
 
 
-def parser_v2_object_initial_from_payload(insured_objects):
+def parser_v2_object_initial_from_payload(insured_objects, *, attachment_selected=False):
     """Build initial data for ParserV2ObjectFormSet from parser payload."""
     initial = []
     for obj in insured_objects:
@@ -655,6 +665,7 @@ def parser_v2_object_initial_from_payload(insured_objects):
             'manufacturing_year': obj.get('year') or '',
             'object_description': description,
             'source_object_count': obj.get('source_object_count') or 1,
+            'is_attachment_equipment': attachment_selected and len(insured_objects) == 1,
             'skip': False,
         })
     return initial
@@ -751,7 +762,7 @@ class InsuranceRequestForm(PropertyKindFieldsMixin, forms.ModelForm):
             'lease_start_date', 'lease_end_date',
             # Параметры сделки и страхования Parser V2
             'insured_party', 'insured_sum_type', 'guard_conditions',
-            'is_seized_property', 'is_pledged_property', 'request_insurance_sum_from_insurers',
+            'is_attachment_equipment', 'is_seized_property', 'is_pledged_property', 'request_insurance_sum_from_insurers',
             'property_location_right_holder', 'premium_frequency',
             # Дополнительные параметры КАСКО/спецтехника
             'key_completeness', 'pts_psm', 'creditor_bank', 'usage_purposes', 'telematics_complex',

@@ -404,6 +404,7 @@ def _create_requests_with_splitting(*, request_fields, additional_data, object_k
                 object_description=request_fields['object_description'] or (
                     'Объект страхования не указан' if common['is_pledged_property'] else 'Предмет лизинга не указан'
                 ),
+                is_attachment_equipment=request_fields.get('is_attachment_equipment', False),
                 condition=request_fields.get('condition') or None,
                 manufacturing_year=request_fields['manufacturing_year'],
                 manual_edits_count=_edit_count_for(1),
@@ -554,20 +555,22 @@ def _choose_preview_scenario(post, draft, choice):
 
 def _render_parser_v2_preview(request, draft_id, draft, preview_form=None, object_formset=None):
     parse_result = draft.get('parse_result', {})
+    payload = (parse_result.get('data') or {}).get('parser_v2_payload') or {}
+    insured_objects = payload.get('insured_objects') or []
+    attachment_selected = draft.get('attachment_selected', False)
     if preview_form is None:
         initial = _parser_v2_initial_data(draft_id, parse_result)
         initial_seized = _preview_seized_choice(draft) == 'seized'
         initial.update(is_seized_property=initial_seized, seized_preset_applied='1' if initial_seized else '')
+        initial['is_attachment_equipment'] = attachment_selected and not insured_objects
         preview_form = ParserV2PreviewForm(initial=initial)
     confidence = parse_result.get('confidence', 0) or 0
 
-    payload = (parse_result.get('data') or {}).get('parser_v2_payload') or {}
-    insured_objects = payload.get('insured_objects') or []
     batch_size = len(insured_objects)
 
     if object_formset is None:
         object_formset = ParserV2ObjectFormSet(
-            initial=parser_v2_object_initial_from_payload(insured_objects),
+            initial=parser_v2_object_initial_from_payload(insured_objects, attachment_selected=attachment_selected),
             prefix='objects',
         )
 
@@ -596,6 +599,7 @@ def _render_parser_v2_preview(request, draft_id, draft, preview_form=None, objec
         'seized_choice_pending': not _preview_seized_confirmed(draft, preview_form['is_seized_property'].value()),
         'batch_size': batch_size,
         'is_batch': batch_size >= 2,
+        'attachment_selected_at_upload': attachment_selected,
         'has_objects': batch_size >= 1,
     })
 
@@ -917,7 +921,9 @@ def upload_excel_v2(request):
 
         object_formset = ParserV2ObjectFormSet(
             request.POST,
-            initial=parser_v2_object_initial_from_payload(insured_objects),
+            initial=parser_v2_object_initial_from_payload(
+                insured_objects, attachment_selected=draft.get('attachment_selected', False),
+            ),
             prefix='objects',
         ) if insured_objects else None
 
@@ -928,7 +934,14 @@ def upload_excel_v2(request):
 
         formset_valid = True if object_formset is None else object_formset.is_valid()
 
-        if form.is_valid() and formset_valid:
+        form_valid = form.is_valid()
+        if form_valid and formset_valid and object_formset and form.cleaned_data['insurance_type'] != 'страхование имущества':
+            for obj_form in object_formset:
+                if obj_form.cleaned_data.get('is_attachment_equipment') and not obj_form.cleaned_data.get('skip'):
+                    obj_form.add_error('is_attachment_equipment', 'Навесное оборудование выбирается для вида «страхование имущества».')
+                    formset_valid = False
+
+        if form_valid and formset_valid:
             request_fields = form.to_request_fields()
 
             # Stage 4.2: per-object data comes from the formset (operator may
@@ -1053,6 +1066,7 @@ def upload_excel_v2(request):
                 'original_filename': uploaded_file.name,
                 'parse_result': parse_result.to_session_dict(),
                 'seized_applied': seized_applied,
+                'attachment_selected': upload_form.cleaned_data['is_attachment_equipment'],
                 'seized_before_preset': before_preset,
                 'created_at': timezone.now().isoformat(),
                 'created_by_user': request.user.username,
@@ -1246,7 +1260,7 @@ def export_batch_application(request, pk):
         if request.GET.get('kit'):  # комплект для страховщика — понятное имя
             filename = kit_filename(insurance_request, 'batch_application')
     except DifferentBatchPropertyTerms:
-        messages.warning(request, 'У объектов партии разные условия залога или виды имущества. Скачайте PDF каждого объекта отдельно.')
+        messages.warning(request, 'У объектов партии разные условия залога, виды имущества, виды страхования или страхователи. Скачайте PDF каждого объекта отдельно.')
         return redirect('insurance_requests:request_detail', pk=pk)
     except Exception as exc:
         logger.error(
@@ -1430,6 +1444,7 @@ def _edit_request(request, pk):
     
     if request.method == 'POST':
         previous_risks = requested_risks(insurance_request)
+        previous_quote = _email_quote_terms(insurance_request)
         previous_pledge = insurance_request.pledge_terms
         previous_seized = insurance_request.is_seized_property
         previous_terms = seized_document_terms(insurance_request)
@@ -1455,7 +1470,15 @@ def _edit_request(request, pk):
             seized_changed = previous_seized != updated_request.is_seized_property or (
                 updated_request.is_seized_property and (previous_terms != seized_document_terms(updated_request) or risks_changed)
             )
-            changed = risks_changed or previous_pledge != updated_request.pledge_terms or seized_changed
+            quote_changed = previous_quote != _email_quote_terms(updated_request)
+            changed = risks_changed or previous_pledge != updated_request.pledge_terms or seized_changed or quote_changed
+            if quote_changed and (updated_request.status == 'emails_sent' or hasattr(updated_request, 'summary')):
+                state = dict(updated_request.additional_data or {})
+                if updated_request.status == 'emails_sent':
+                    state['quote_resend_required'] = True
+                state['quote_offer_review_required'] = True
+                updated_request.additional_data = state
+                updated_request.save(update_fields=['additional_data', 'updated_at'])
             if seized_changed and (updated_request.status == 'emails_sent' or hasattr(updated_request, 'summary')):
                 state = dict(updated_request.additional_data or {})
                 if not state.get('seized_offer_review_required'):
@@ -1465,7 +1488,9 @@ def _edit_request(request, pk):
                 messages.warning(
                     request, 'Проверьте ранее полученные предложения и действующую связь с «Полисами», если они есть.',
                 )
-            if _sync_email_warning(updated_request, previous_risks, previous_seized, previous_terms, seized_changed) and changed:
+            if _sync_email_warning(
+                updated_request, previous_risks, previous_seized, previous_terms, seized_changed, previous_quote,
+            ) and changed:
                 messages.warning(
                     request,
                     'Изменились условия запроса страховщикам. Проверьте текст письма и скачайте актуальные документы.',
@@ -1537,10 +1562,23 @@ def _stored_email_risks(additional_data):
     return {key: bool(snapshot[key]) for key in ('rnpk', 'osvr')}
 
 
-def _sync_email_warning(insurance_request, previous_risks, previous_seized, previous_terms, seized_changed):
+def _email_quote_terms(source):
+    return {
+        'is_attachment_equipment': source.is_attachment_equipment,
+        'insured_party': source.insured_party or '',
+    }
+
+
+def _email_quote_terms_changed(source):
+    snapshot = (source.additional_data or {}).get('email_quote_terms')
+    return snapshot is not None and snapshot != _email_quote_terms(source)
+
+
+def _sync_email_warning(insurance_request, previous_risks, previous_seized, previous_terms, seized_changed, previous_quote):
     """Сверяет условия с сохранённым письмом, оставляя его текст без изменений."""
+    current_quote = _email_quote_terms(insurance_request)
     if not (insurance_request.email_subject or insurance_request.email_body
-            or (insurance_request.status == 'emails_sent' and seized_changed)):
+            or (insurance_request.status == 'emails_sent' and (seized_changed or previous_quote != current_quote))):
         return False
     current_risks = requested_risks(insurance_request)
     current_pledge = insurance_request.pledge_terms
@@ -1565,7 +1603,16 @@ def _sync_email_warning(insurance_request, previous_risks, previous_seized, prev
         insurance_request.is_seized_property and terms_snapshot is not None
         and terms_snapshot != seized_document_terms(insurance_request)
     )
-    stale = risks_stale or pledge_snapshot != current_pledge or seized_stale
+    quote_snapshot = additional_data.get('email_quote_terms')
+    if quote_snapshot is None and current_quote != previous_quote:
+        quote_snapshot = previous_quote
+        additional_data['email_quote_terms'] = quote_snapshot
+        if risk_snapshot is None and not stored:
+            additional_data['email_requested_risks'] = previous_risks
+        baseline_added = True
+    stale = risks_stale or pledge_snapshot != current_pledge or seized_stale or (
+        quote_snapshot is not None and quote_snapshot != current_quote
+    )
     if stale != stored or baseline_added:
         if stale:
             additional_data['email_update_required'] = True
@@ -1580,6 +1627,7 @@ def _mark_email_current(insurance_request):
     additional_data = dict(insurance_request.additional_data or {})
     additional_data['email_requested_risks'] = requested_risks(insurance_request)
     additional_data['email_pledge_terms'] = insurance_request.pledge_terms
+    additional_data['email_quote_terms'] = _email_quote_terms(insurance_request)
     additional_data['email_seized_property'] = insurance_request.is_seized_property
     if insurance_request.is_seized_property:
         additional_data['email_seized_terms'] = seized_document_terms(insurance_request)
@@ -1617,6 +1665,8 @@ def generate_email(request, pk):
             compare_pledge = (
                 insurance_request.is_pledged_property or insurance_request.is_seized_property
                 or bool(email_state.get('email_pledge_terms') or email_state.get('email_seized_property'))
+                or insurance_request.is_attachment_equipment or insurance_request.insured_party == 'lessor'
+                or _email_quote_terms_changed(insurance_request)
             )
             revision = insurance_request.updated_at.isoformat()
             stale_confirmation = (
@@ -1685,12 +1735,24 @@ def preview_email(request, pk):
     if blocked:
         return blocked
 
+    revision = insurance_request.updated_at.isoformat()
+    revision_conflict = False
     if request.method == 'POST':
         form = EmailPreviewForm(request.POST)
         if form.is_valid():
+            submitted_revision = request.POST.get('confirmed_revision')
+            revision_conflict = (
+                submitted_revision != revision
+                and (submitted_revision is not None or _email_quote_terms_changed(insurance_request))
+            )
+            if revision_conflict:
+                form.add_error(None, 'Заявка или письмо изменились. Проверьте текущие условия перед сохранением текста.')
+        if not form.errors:
             # Обновляем данные письма
             subject, body = form.cleaned_data['email_subject'], form.cleaned_data['email_body']
             changed = (subject, body) != (insurance_request.email_subject, insurance_request.email_body)
+            if _email_quote_terms_changed(insurance_request):
+                changed = body != insurance_request.email_body
             insurance_request.email_subject, insurance_request.email_body = subject, body
             if changed or not insurance_request.additional_data.get('email_update_required'):
                 _mark_email_current(insurance_request)
@@ -1701,13 +1763,16 @@ def preview_email(request, pk):
             return redirect('insurance_requests:request_detail', pk=pk)
     else:
         # Если письмо еще не сгенерировано, генерируем его
-        if not insurance_request.email_body:
+        if not insurance_request.email_body and (
+            not insurance_request.email_subject or not _email_quote_terms_changed(insurance_request)
+        ):
             email_subject, email_body = _generate_email_content(insurance_request, request.user)
             insurance_request.email_subject = email_subject
             insurance_request.email_body = email_body
             _mark_email_current(insurance_request)
             insurance_request.save()
         
+        revision = insurance_request.updated_at.isoformat()
         form = EmailPreviewForm(initial={
             'email_subject': insurance_request.email_subject,
             'email_body': insurance_request.email_body,
@@ -1717,15 +1782,18 @@ def preview_email(request, pk):
         'form': form,
         'request': insurance_request,
         'email_update_required': bool((insurance_request.additional_data or {}).get('email_update_required')),
-    })
+        'confirmed_revision': revision,
+    }, status=409 if revision_conflict else 200)
 
 
-def _seized_dispatch_error(source):
+def _dispatch_error(source):
     issues = seized_issues(source)
     if issues:
         return 'Проверьте параметры изъятого имущества. ' + ' '.join(issues.values())
     state = source.additional_data or {}
-    if (source.is_seized_property or state.get('email_seized_property')) and state.get('email_update_required'):
+    if state.get('email_update_required') and (
+        source.is_seized_property or state.get('email_seized_property') or _email_quote_terms_changed(source)
+    ):
         return 'Сначала актуализируйте письмо и документы для страховщика.'
     return ''
 
@@ -1736,13 +1804,14 @@ def _seized_dispatch_error(source):
 def send_email(request, pk):
     """Ручная установка статуса 'Письма отправлены'"""
     insurance_request = get_object_or_404(InsuranceRequest.objects.select_for_update(), pk=pk)
-    error = _seized_dispatch_error(insurance_request)
+    error = _dispatch_error(insurance_request)
     if error:
         return JsonResponse({'success': False, 'error': error}, status=409)
     
     try:
         # Обновляем статус без фактической отправки email
         insurance_request.status = 'emails_sent'
+        insurance_request.additional_data.pop('quote_resend_required', None)
         insurance_request.save()
         
         # Получаем информацию о формате для логирования
@@ -1777,13 +1846,16 @@ def change_request_status(request, pk):
     """Изменение статуса заявки"""
     insurance_request = get_object_or_404(InsuranceRequest.objects.select_for_update(), pk=pk)
     new_status = request.POST.get('status')
-    if new_status == 'emails_sent' and (error := _seized_dispatch_error(insurance_request)):
+    if new_status == 'emails_sent' and (error := _dispatch_error(insurance_request)):
         return JsonResponse({'success': False, 'error': error}, status=409)
     
     if new_status in dict(InsuranceRequest.STATUS_CHOICES):
         old_status = insurance_request.status
         insurance_request.status = new_status
-        insurance_request.save(update_fields=['status', 'updated_at'])
+        update_fields = ['status', 'updated_at']
+        if new_status == 'emails_sent' and insurance_request.additional_data.pop('quote_resend_required', None):
+            update_fields.append('additional_data')
+        insurance_request.save(update_fields=update_fields)
         
         logger.info(f"Request {pk} status changed from '{old_status}' to '{new_status}' by user {request.user.username}")
         

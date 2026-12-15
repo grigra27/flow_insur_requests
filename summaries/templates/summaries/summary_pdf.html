@@ -22,7 +22,7 @@
     <b>Заявка {{ req.get_badged_display_name }}</b>
     {% if req.is_seized_property %}<span class="seized"> · Изъятое имущество</span>{% endif %}
 </p>
-<p class="request-meta">{{ req.client_name }} · {{ req.insurance_type|capfirst }}</p>
+<p class="request-meta">{{ req.client_name }} · {{ req.insurance_type_for_documents|capfirst }}</p>
 <p class="request-meta">{{ req.object_display_name }}{% if req.source_object_count > 1 %} · {{ req.source_object_count_label }}{% endif %}</p>
 {% endwith %}
 {% for group in offer_groups %}

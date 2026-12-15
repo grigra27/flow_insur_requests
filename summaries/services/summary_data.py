@@ -204,6 +204,11 @@ class SummaryDataService:
         # Получаем базовое описание типа страхования
         insurance_type = request.insurance_type or 'КАСКО'
         base_description = insurance_type_descriptions.get(insurance_type, insurance_type)
+        if request.is_attachment_equipment:
+            base_description = (
+                'Запрос по Правилам страхования навесного оборудования спецтехники. '
+                'Запрашивался перечень рисков по предложенному тарифу. '
+            )
 
         # Добавляем информацию о КАСКО C/E если необходимо
         casco_ce_text = ''

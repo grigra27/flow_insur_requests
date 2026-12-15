@@ -61,6 +61,9 @@
                         <div>В файле найдено <strong>{{ batch_size }}</strong> объектов. Будут созданы N заявок-сестёр с общими реквизитами и индивидуальными данными объекта. Любую карточку можно отметить «Не создавать», чтобы исключить из партии. «Одинаковых строк» — сколько полностью одинаковых строк объекта эта карточка представляет.</div>
                     </div>
                     {% endif %}
+                    {% if is_batch and attachment_selected_at_upload %}
+                    <div class="alert alert-info">При загрузке выбрано навесное оборудование. Отметьте нужные позиции в карточках объектов.</div>
+                    {% endif %}
                     {{ object_formset.management_form }}
                     {% if object_formset.non_form_errors %}<div class="alert alert-danger">{{ object_formset.non_form_errors }}</div>{% endif %}
                     {% for obj_form in object_formset %}
@@ -84,6 +87,7 @@
                             {% include "insurance_requests/includes/_rf_field.html" with source_map=None field_warnings=None f=obj_form.acquisition_cost_value %}
                             {% include "insurance_requests/includes/_rf_field.html" with source_map=None field_warnings=None f=obj_form.acquisition_cost_currency %}
                             {% include "insurance_requests/includes/_rf_field.html" with source_map=None field_warnings=None f=obj_form.source_object_count label="Одинаковых строк" %}
+                            {% include "insurance_requests/includes/_attachment_checkbox.html" with field=obj_form.is_attachment_equipment %}
                         </div>
                     </div>
                     {% endfor %}

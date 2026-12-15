@@ -5,6 +5,7 @@
     const requestSum = form.elements.request_insurance_sum_from_insurers;
     const ownerOverride = form.elements.pledge_owner_name;
     const party = form.elements.insured_party;
+    const seized = form.elements.is_seized_property;
     const client = form.elements.client_name;
     const details = document.getElementById('rf-pledge-details');
     const owner = document.getElementById('rf-pledge-owner');
@@ -20,7 +21,8 @@
         details.classList.toggle('d-none', !pledge.checked);
         requestSum.disabled = !pledge.checked;
         ownerOverride.disabled = !pledge.checked;
-        title.textContent = pledge.checked ? 'Реквизиты клиента' : 'Реквизиты страхователя';
+        title.textContent = pledge.checked ? 'Реквизиты клиента'
+            : party.value === 'lessor' && !seized.checked ? 'Реквизиты лизингополучателя' : 'Реквизиты страхователя';
         for (const option of party.options) {
             if (pledge.checked && option.value) {
                 option.text = option.value === 'lessee' ? 'Клиент' : section.dataset.beneficiary;
@@ -48,5 +50,7 @@
         updateDetails();
     });
     client.addEventListener('input', updateDetails);
+    party.addEventListener('change', updateDetails);
+    seized.addEventListener('change', updateDetails);
     updateDetails();
 })();

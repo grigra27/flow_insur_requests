@@ -90,7 +90,8 @@
             <img src="brand/logo_online_broker.png" style="width: 38mm; height: 15.8mm;">
         </td>
         <td style="vertical-align: middle; padding-left: 4mm; border-left: 0.6pt solid #d9dfdf;">
-            <div class="eyebrow">{% if request.is_pledged_property %}ЗАЛОГОВОЕ ИМУЩЕСТВО{% elif request.is_seized_property %}ИЗЪЯТОЕ ИМУЩЕСТВО{% else %}ЗАЯВКА НА РАСЧЁТ СТРАХОВАНИЯ{% endif %} · {{ type_label|upper }}</div>
+            <div class="eyebrow">{% if request.is_pledged_property %}ЗАЛОГОВОЕ ИМУЩЕСТВО{% elif request.is_seized_property %}ИЗЪЯТОЕ ИМУЩЕСТВО{% else %}ЗАЯВКА НА РАСЧЁТ СТРАХОВАНИЯ{% endif %}{% if not request.is_attachment_equipment %} · {{ type_label|upper }}{% endif %}</div>
+            {% if request.is_attachment_equipment %}<div class="doc-sub">Вид страхования: {{ type_label }}</div>{% endif %}
             <div class="doc-title">{{ object_title|truncatechars:90 }}{% if quantity_count %} <span class="qty-pill">&nbsp;× {{ quantity_count }} ед.&nbsp;</span>{% endif %}</div>
             <div class="doc-sub">{{ client_name }}{% if batch_label %} · {{ batch_label }}{% endif %}</div>
         </td>
@@ -124,8 +125,8 @@
 <table>
     <tr>
         <td style="width: 31%; padding-right: 5mm;">
-            <div class="sec">{% if request.is_pledged_property %}УЧАСТНИКИ СТРАХОВАНИЯ{% elif request.is_seized_property %}РЕКВИЗИТЫ СТРАХОВАТЕЛЯ{% else %}ЛИЗИНГОПОЛУЧАТЕЛЬ{% endif %}</div>
-            <table class="kv{% if request.is_pledged_property %} kv-pledge{% endif %}">
+            <div class="sec">{% if request.is_pledged_property or request.ordinary_lessor_policyholder %}УЧАСТНИКИ СТРАХОВАНИЯ{% elif request.is_seized_property %}РЕКВИЗИТЫ СТРАХОВАТЕЛЯ{% else %}ЛИЗИНГОПОЛУЧАТЕЛЬ{% endif %}</div>
+            <table class="kv{% if request.is_pledged_property or request.ordinary_lessor_policyholder %} kv-pledge{% endif %}">
                 {% for row in insured_rows %}
                 <tr><td class="l">{{ row.0 }}</td><td class="{% if forloop.first %}vb{% else %}v{% endif %}">{{ row.1 }}</td></tr>
                 {% endfor %}
