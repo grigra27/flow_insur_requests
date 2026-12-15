@@ -1,0 +1,59 @@
+{% load summary_extras %}<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<style>
+    @font-face { font-family: PTSans; src: url(fonts/PTSans-Regular.ttf); }
+    @font-face { font-family: PTSans; font-weight: bold; src: url(fonts/PTSans-Bold.ttf); }
+    @page { size: a4; margin: 14mm 15mm; }
+    body { font-family: PTSans; font-size: 10pt; color: #1f2937; }
+    h1 { font-size: 20pt; color: #312e81; margin: 0 0 4pt; }
+    h2 { font-size: 12pt; margin: 10pt 0 3pt; color: #312e81; -pdf-keep-with-next: true; }
+    .request-meta { margin: 0 0 4pt; }
+    .seized { color: #8f3510; font-weight: bold; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { border-bottom: 0.5pt solid #d9dce9; padding: 4pt; text-align: left; }
+    th { background: #eef0ff; font-weight: bold; }
+    .note { margin: 3pt 0; }
+</style>
+<body>
+{% with req=summary.request %}
+<h1>Свод страховых предложений</h1>
+<p class="request-meta">
+    <b>Заявка {{ req.get_badged_display_name }}</b>
+    {% if req.is_seized_property %}<span class="seized"> · Изъятое имущество</span>{% endif %}
+</p>
+<p class="request-meta">{{ req.client_name }} · {{ req.insurance_type|capfirst }}</p>
+<p class="request-meta">{{ req.object_display_name }}{% if req.source_object_count > 1 %} · {{ req.source_object_count_label }}{% endif %}</p>
+{% endwith %}
+{% for group in offer_groups %}
+<h2>{{ group.name }}{% if group.is_selected %} · выбрана{% if summary.selected_franchise_variant %}, предложение {{ summary.selected_franchise_variant }}{% endif %}{% endif %}</h2>
+<table repeat="1">
+    <tr><th>Год</th><th>Предложение</th><th>Страховая сумма, ₽</th><th>Франшиза</th><th>Премия, ₽</th><th>Оплата</th></tr>
+    {% for offer in group.offers %}
+    {% for variant in offer.get_franchise_variants %}
+    <tr>
+        <td>{{ offer.insurance_year }}</td><td>{{ variant.variant_number }}</td>
+        <td>{{ offer.insurance_sum|format_currency_with_spaces }}</td><td>{{ variant.franchise_display }}</td>
+        <td>{{ variant.premium|format_currency_with_spaces }}</td>
+        <td>{% if variant.variant_number == 1 %}{{ offer.get_installment_display_variant_1 }}{% else %}{{ offer.get_installment_display_variant_2 }}{% endif %}</td>
+    </tr>
+    {% endfor %}
+    {% endfor %}
+</table>
+{% if group.is_multiyear %}
+<p class="note">Премия за весь срок · предложение 1: {{ group.total_premium_1|format_currency_with_spaces }} ₽{% if group.total_premium_2 %} · предложение 2: {{ group.total_premium_2|format_currency_with_spaces }} ₽{% endif %}</p>
+{% endif %}
+{% if group.territory_value %}<p class="note">Территория: {{ group.territory_value|linebreaksbr }}</p>{% endif %}
+{% for line in group.response_v2.lines %}
+{% if not line.missing %}<p class="note">{{ line.label }}: {{ line.text }}{% if line.note %} {{ line.note }}{% endif %}</p>{% endif %}
+{% endfor %}
+{% for note in group.notes %}<p class="note">{{ note|linebreaksbr }}</p>{% endfor %}
+{% empty %}
+<p>Предложений для сравнения пока нет.</p>
+{% endfor %}
+{% if declined_companies %}
+<h2>Отказались от страхования</h2>
+<p>{{ declined_companies|join:", " }}</p>
+{% endif %}
+</body>
+</html>

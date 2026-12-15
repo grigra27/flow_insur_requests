@@ -99,8 +99,9 @@ class PledgeMigrationTests(TransactionTestCase):
         ]
         executor = MigrationExecutor(connection)
         executor.migrate(added)
+        model = executor.loader.project_state(added).apps.get_model('insurance_requests', 'InsuranceRequest')
         for old in saved:
-            request = InsuranceRequest.objects.get(pk=old.pk)
+            request = model.objects.get(pk=old.pk)
             self.assertFalse(request.is_pledged_property)
             self.assertFalse(request.request_insurance_sum_from_insurers)
             self.assertEqual(request.dfa_number, old.dfa_number)

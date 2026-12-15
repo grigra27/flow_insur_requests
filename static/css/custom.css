@@ -2148,3 +2148,9 @@ a.app-crumbs__item:hover {
     font-size: 0.66rem !important;
     font-weight: 700 !important;
 }
+
+.seized-badge {
+    background-color: #ffedd5;
+    color: #8f3510;
+    border: 1px solid #fdba74;
+}

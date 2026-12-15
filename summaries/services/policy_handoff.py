@@ -33,6 +33,7 @@ def polis_base_url():
 def can_start(summary):
     return (
         not summary.request.is_pledged_property
+        and not summary.request.is_seized_property
         and summary.status == 'completed_accepted'
         and bool(summary.selected_company)
     )
@@ -76,6 +77,8 @@ def _response_extras(summary):
 def snapshot_and_options(summary):
     if summary.request.is_pledged_property:
         raise InactiveAcceptance('Оформление из залогового свода в «Полисах» недоступно.')
+    if summary.request.is_seized_property:
+        raise InactiveAcceptance('Оформление и привязка полисов для изъятого имущества из свода недоступны.')
     if not can_start(summary):
         raise InactiveAcceptance('Свод больше не акцептован или не выбрана страховая компания.')
     request = summary.request

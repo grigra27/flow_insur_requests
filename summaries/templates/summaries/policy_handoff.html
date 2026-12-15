@@ -7,11 +7,13 @@
     <div class="policy-handoff__body">
         {% if policy_handoff.pledged %}
             <p class="policy-handoff__status">Залоговые полисы оформляются в «Полисах» вручную. Создание и привязка из свода недоступны.</p>
+        {% elif policy_handoff.seized %}
+            <p class="policy-handoff__status">Полис на изъятое имущество оформляется в «Полисах» вручную. Создание новой связи из свода недоступно.</p>
         {% endif %}
         {% if policy_handoff.unavailable %}
             <p class="policy-handoff__status">Не удалось проверить связь с «Полисами».</p>
             <a class="policy-handoff__secondary" href="">Повторить</a>
-        {% elif not policy_handoff.pledged or policy_handoff.links %}
+        {% elif not policy_handoff.linking_blocked or policy_handoff.links %}
             <h3>
                 {% if policy_handoff.total > 1 and policy_handoff.mode != 'common' %}
                     Оформлено {{ policy_handoff.covered }} из {{ policy_handoff.total }}

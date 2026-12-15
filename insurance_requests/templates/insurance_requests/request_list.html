@@ -289,7 +289,7 @@
 </nav>
 {% endif %}
 
-{% with filters_open=current_dfa_filter|default:current_month|default:current_year|default:dfa_filter_error %}
+{% with filters_open=current_request_kind|default:current_dfa_filter|default:current_month|default:current_year|default:dfa_filter_error %}
 <div class="sl-card{% if filters_open %} filter-active{% endif %}">
     <div class="sl-card__bar">
         <div class="sl-card__total">
@@ -313,7 +313,7 @@
             <button class="sl-filter-toggle" type="button" data-bs-toggle="collapse" data-bs-target="#requestFilterForm" aria-expanded="{% if filters_open %}true{% else %}false{% endif %}" aria-controls="requestFilterForm">
                 <i class="bi bi-funnel"></i>
                 <span class="sl-filter-toggle__title">Фильтры заявок</span>
-                <span class="sl-filter-toggle__hint d-none d-md-inline">ДФА, месяц, год</span>
+                <span class="sl-filter-toggle__hint d-none d-md-inline">ДФА, вид заявки, период</span>
                 <i class="bi bi-chevron-down sl-filter-toggle__icon"></i>
             </button>
         </div>
@@ -346,6 +346,14 @@
                             <i class="bi bi-exclamation-triangle"></i> {{ dfa_filter_error }}
                         </div>
                     {% endif %}
+                </div>
+                <div class="col-12 col-md-6 col-lg-4">
+                    <label for="request-kind" class="form-label">Вид заявки</label>
+                    <select name="request_kind" id="request-kind" class="form-select">
+                        {% for value, label in request_kind_choices %}
+                        <option value="{{ value }}"{% if current_request_kind == value %} selected{% endif %}>{{ label }}</option>
+                        {% endfor %}
+                    </select>
                 </div>
                 <div class="col-6 col-md-3 col-lg-2">
                     <label for="month-select" class="form-label">Месяц</label>
@@ -412,6 +420,8 @@
                                 <span class="sl-number">
                                     {% if request.is_pledged_property %}
                                         {{ request.dfa_number }}
+                                    {% elif request.is_seized_property %}
+                                        {{ request.dfa_number_for_display|default:"—" }}
                                     {% elif request.item_count and request.item_count > 1 %}
                                         {{ request.dfa_display }}
                                     {% else %}
@@ -420,6 +430,8 @@
                                 </span>
                                 {% if request.is_pledged_property %}
                                     {% include "insurance_requests/includes/_pledge_badge.html" %}
+                                {% elif request.is_seized_property %}
+                                    {% include "insurance_requests/includes/_seized_badge.html" %}
                                 {% endif %}
                                 {% if request.item_count and request.item_count > 1 %}
                                     {% if request.item_no == 1 %}

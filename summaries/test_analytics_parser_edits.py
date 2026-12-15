@@ -188,9 +188,10 @@ class ParserVersionTests(TestCase):
 class EditReasonsTests(TestCase):
     """Правки по причинам и прогноз доли заявок без правок (задача 5.3)."""
 
-    def _request(self, file_name='Заявка ТС 20842.xlsx', edits=()):
+    def _request(self, file_name='Заявка ТС 20842.xlsx', edits=(), *, seized=False):
         request = InsuranceRequest.objects.create(
             client_name='ООО Тест', inn='1', parser_confidence=1.0, manual_edits_count=len(edits),
+            is_seized_property=seized,
             additional_data={'parser_version': 'v2', 'parser_v2': {'version': '2.0.0', 'source_file_name': file_name}},
         )
         for field_name in edits:
@@ -207,14 +208,14 @@ class EditReasonsTests(TestCase):
         self.assertEqual(reasons.classify('has_installment'), 'payment')
         self.assertEqual(reasons.classify('model'), 'object')
         self.assertEqual(reasons.classify('guard_conditions'), 'other')
-        # «Изъятое» по имени файла перекрывает поле.
-        self.assertEqual(reasons.classify('insurance_period', 'Заявка 19818 - ИЗЪЯТОЕ.xls'), 'seized')
+        # Флаг заявки перекрывает причину отдельного поля.
+        self.assertEqual(reasons.classify('insurance_period', seized=True), 'seized')
 
     def test_reasons_and_forecast(self):
         self._request(edits=['insurance_period', 'has_autostart'])        # только известные ошибки
         self._request(edits=['has_autostart', 'guard_conditions'])        # есть «прочее»
-        self._request(file_name='Заявка 19818 - ИЗЪЯТОЕ.xls', edits=['client_name', 'inn'])
-        self._request()                                                   # без правок
+        self._request(seized=True, edits=['client_name', 'inn'])
+        self._request(file_name='Заявка Изъятое.xls')                       # имя файла — лишь подсказка
 
         payload = service.build_payload(service.parse_filters({}))
         forecast = payload['forecast']

@@ -18,26 +18,18 @@
 """
 from __future__ import annotations
 
-import os
 from decimal import Decimal
-from io import BytesIO
 from typing import Optional
 
 import pytz
-from django.template.loader import render_to_string
 from django.utils import timezone
 from django.utils.text import get_valid_filename
 
+from core.pdf import render_pdf
+from .seized import is_seized_request
+
 
 MOSCOW_TZ = pytz.timezone('Europe/Moscow')
-
-# Шрифты с кириллицей (PT Sans, OFL) и логотип для xhtml2pdf: reportlab под
-# капотом не имеет кириллицы в стандартных Type1-шрифтах. Лежат в репозитории —
-# Dockerfile трогать не нужно.
-CORE_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'core')
-FONT_DIR = os.path.join(CORE_DIR, 'fonts')
-BRAND_DIR = os.path.join(CORE_DIR, 'brand')
-
 
 # --- помощники извлечения значений -------------------------------------------
 
@@ -210,8 +202,6 @@ def _terms_rows(r):
 
 def _risk_items(r):
     """Плитки параметров: флаги (Да/Нет) и короткие справочные значения."""
-    from .seized import is_seized_request
-
     # У изъятого «охрана и хранение» — условия прежнего клиента; хранение описывается в письме.
     guard = None if is_seized_request(r) else r.guard_conditions
     if r.insurance_type == PROPERTY_TYPE:
@@ -287,14 +277,14 @@ def build_application_context(insurance_request) -> dict:
     generated_at = timezone.localtime(timezone.now(), MOSCOW_TZ).strftime('%d.%m.%Y %H:%M')
     return {
         'request': r,
-        'title': r.get_display_name(),
+        'title': r.get_badged_display_name(),
         'type_label': _text(r.insurance_type) or '',
         'object_title': title,
         'object_kind': ' · '.join(kind),
         'client_name': _text(r.client_name),
         'batch_label': f'объект {r.item_no} из {r.item_count} по ДФА' if (r.item_count or 0) > 1 else None,
         'strip': _rows([
-            ('Связанный ДФА' if r.is_pledged_property else 'Номер ДФА', _text(r.dfa_number)),
+            ('Связанный ДФА' if r.is_pledged_property else 'Номер ДФА', _text(r.dfa_number_for_display)),
             ('Филиал', _text(r.branch)),
             # «Новая сделка / пролонгация» страховщику не нужна (решение 2026-10-02); на её месте —
             # срок договора лизинга: именно на него считается «на весь срок лизинга».
@@ -342,12 +332,15 @@ def batch_members(insurance_request) -> list:
     return members or [insurance_request]
 
 
-def compatible_pledge_terms(insurance_request, members):
+def compatible_batch_property_terms(insurance_request, members):
     terms = insurance_request.pledge_terms
-    return all(member.pledge_terms == terms for member in members)
+    return all(
+        member.pledge_terms == terms and member.is_seized_property == insurance_request.is_seized_property
+        for member in members
+    )
 
 
-class DifferentBatchPledgeTerms(ValueError):
+class DifferentBatchPropertyTerms(ValueError):
     pass
 
 
@@ -359,8 +352,8 @@ def build_batch_application_context(insurance_request) -> dict:
     по-прежнему отдельные на каждый объект.
     """
     members = batch_members(insurance_request)
-    if not compatible_pledge_terms(insurance_request, members):
-        raise DifferentBatchPledgeTerms('У объектов партии различаются условия залога.')
+    if not compatible_batch_property_terms(insurance_request, members):
+        raise DifferentBatchPropertyTerms('У объектов партии различаются виды имущества или условия залога.')
     context = build_application_context(insurance_request)
 
     rows, units, total, currencies, total_known = [], 0, Decimal('0'), set(), True
@@ -420,7 +413,7 @@ def kit_filename(insurance_request, kind: str) -> str:
     kind: 'application' — заявка PDF, 'batch_application' — PDF на партию, 'response' — шаблон ответа.
     """
     dfa = (
-        insurance_request.dfa_display if insurance_request.is_pledged_property
+        insurance_request.dfa_display if insurance_request.is_pledged_property or insurance_request.is_seized_property
         else insurance_request.dfa_number or f'заявка {insurance_request.pk}'
     ).replace('/', '-').replace('\\', '-')
     if kind == 'application':
@@ -443,7 +436,7 @@ def attachment_disposition(filename: str) -> str:
 
 def build_application_filename(insurance_request, batch: bool = False) -> str:
     base_name = insurance_request.dfa_number or f'request_{insurance_request.pk}'
-    if insurance_request.is_pledged_property:
+    if insurance_request.is_pledged_property or insurance_request.is_seized_property:
         base_name = insurance_request.dfa_display
     safe_name = get_valid_filename(base_name) or f'request_{insurance_request.pk}'
     safe_name = safe_name[:80]
@@ -452,35 +445,9 @@ def build_application_filename(insurance_request, batch: bool = False) -> str:
     return f'{prefix}_{safe_name}_{timestamp}.pdf'
 
 
-def _link_callback(uri: str, rel: str) -> str:
-    """Резолвит ссылки шаблона (шрифты, логотип) в абсолютные пути файловой системы."""
-    for prefix, directory in (('fonts/', FONT_DIR), ('brand/', BRAND_DIR)):
-        if uri.startswith(prefix):
-            path = os.path.join(directory, os.path.basename(uri))
-            if os.path.exists(path):
-                return path
-    return uri
-
-
 def render_application_pdf(insurance_request, batch: bool = False) -> bytes:
-    """Рендерит заявку для страховой в PDF (bytes); batch=True — один документ на всю партию."""
-    # Импорт внутри функции, чтобы отсутствие пакета не ломало импорт views.
-    from xhtml2pdf import pisa
-
+    """Рендерит PDF заявки или всей партии."""
     if batch:
-        context = build_batch_application_context(insurance_request)
-        html = render_to_string('insurance_requests/application_batch_pdf.html', context)
-    else:
-        context = build_application_context(insurance_request)
-        html = render_to_string('insurance_requests/application_pdf.html', context)
-
-    buffer = BytesIO()
-    status = pisa.CreatePDF(
-        src=html,
-        dest=buffer,
-        link_callback=_link_callback,
-        encoding='utf-8',
-    )
-    if status.err:
-        raise RuntimeError(f'xhtml2pdf вернул {status.err} ошибок при генерации PDF заявки')
-    return buffer.getvalue()
+        return render_pdf('insurance_requests/application_batch_pdf.html',
+                          build_batch_application_context(insurance_request))
+    return render_pdf('insurance_requests/application_pdf.html', build_application_context(insurance_request))

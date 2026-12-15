@@ -34,7 +34,9 @@ def handoff_context(user, summary):
         return None
     links = policy_links(summary, allow_start=settings.FLOW_HANDOFF_ENABLED and in_pilot(user))
     if summary.request.is_pledged_property:
-        return {**(links or {}), 'pledged': True}
+        return {**(links or {}), 'pledged': True, 'linking_blocked': True}
+    if summary.request.is_seized_property:
+        return {**(links or {}), 'seized': True, 'linking_blocked': True}
     return links
 
 
@@ -75,6 +77,8 @@ def start(request, summary_id):
     summary = get_object_or_404(InsuranceSummary, pk=summary_id)
     if summary.request.is_pledged_property:
         return _error(request, summary, 'Оформление из залогового свода в «Полисах» недоступно.', 409)
+    if summary.request.is_seized_property:
+        return _error(request, summary, 'Оформление и привязка полисов для изъятого имущества из свода недоступны.', 409)
     if not can_start(summary):
         return _error(request, summary, 'Начать оформление можно из акцептованного свода с выбранной компанией.', 409)
     variants = summary.get_company_available_variants(summary.selected_company)

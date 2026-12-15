@@ -35,6 +35,7 @@ FIELD_SECTION_MAP = {
     'client_name': 'client',
     'inn': 'client',
     'dfa_number': 'client',
+    'is_seized_property': 'insurance',
     'branch': 'client',
     'manager_name': 'client',
     'deal_status': 'client',
@@ -119,6 +120,7 @@ FIELD_ORDER = [
     'source_object_count',
     'manufacturing_year',
     'usage_purposes',
+    'is_seized_property',
     'insurance_type',
     'insurance_period',
     'franchise_type',
@@ -334,6 +336,8 @@ def build_request_export_workbook(insurance_request) -> bytes:
 
 def build_request_export_filename(insurance_request) -> str:
     base_name = insurance_request.dfa_number or f'request_{insurance_request.pk}'
+    if insurance_request.is_seized_property:
+        base_name = insurance_request.dfa_display
     safe_name = get_valid_filename(base_name) or f'request_{insurance_request.pk}'
     safe_name = safe_name[:80]
     timestamp = timezone.localtime(timezone.now(), MOSCOW_TZ).strftime('%Y%m%d_%H%M')

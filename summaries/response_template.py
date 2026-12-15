@@ -391,6 +391,8 @@ def _write_request_strip(ws, row: int, request) -> None:
         parts = [f"Запрос {request.dfa_number}" if getattr(request, 'dfa_number', '') else "Запрос",
                  getattr(request, 'insurance_type', '') or '',
                  getattr(request, 'object_summary', '') or '']
+        if getattr(request, 'is_seized_property', False):
+            parts[0] = f'Запрос {request.dfa_display}'
         if getattr(request, 'is_pledged_property', False):
             parts[0] = request.dfa_display
             if (request.source_object_count or 1) > 1:

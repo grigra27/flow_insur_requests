@@ -99,7 +99,9 @@ def search_summaries(*, dfa='', inn='', q='', page=1, summary_ids=()):
     hinted = Q(pk__in=summary_ids)
     candidates = (_manual_condition(q) if q else exact | structure | base | same_client) | hinted
     summaries = (
-        InsuranceSummary.objects.filter(status='completed_accepted', request__is_pledged_property=False)
+        InsuranceSummary.objects.filter(
+            status='completed_accepted', request__is_pledged_property=False, request__is_seized_property=False,
+        )
         .exclude(selected_company__isnull=True).exclude(selected_company='')
         .filter(candidates)
         .select_related('request')

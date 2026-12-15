@@ -1,19 +1,17 @@
 """Причины ручных правок распознавания (docs/improvement_plans/analytics_redesign_2026_09.md, задача 5.3).
 
 Правка относится к одной причине по правилам ниже (порядок важен: сценарий «Изъятое»
-определяется по имени файла и перекрывает поле). Причины сгруппированы по виду:
+определяется по признаку заявки и перекрывает поле). Причины сгруппированы по виду:
 
 - parser   — известная ошибка парсера, есть задача этапа 6;
 - scenario — другой бизнес-сценарий на обычном бланке («Изъятое»);
 - other    — прочее: бизнес-уточнения и разовые правки (или новые, ещё не разобранные ошибки).
 
-Классификация — по полю и имени исходного файла; сверена с аудитом правок (§4.5).
+Правила для полей сверены с аудитом правок (§4.5).
 """
 from __future__ import annotations
 
 from typing import Dict
-
-from insurance_requests.seized import is_seized_filename
 
 KIND_LABELS = {
     'parser': 'Известная ошибка парсера',
@@ -55,9 +53,9 @@ FIELD_REASONS = {
 }
 
 
-def classify(field_name: str, file_name: str = '') -> str:
-    """Ключ причины правки для поля и имени исходного файла заявки."""
-    if is_seized_filename(file_name):
+def classify(field_name: str, *, seized: bool = False) -> str:
+    """Ключ причины правки для поля и признака заявки."""
+    if seized:
         return 'seized'
     return FIELD_REASONS.get(field_name, 'other')
 
@@ -65,7 +63,3 @@ def classify(field_name: str, file_name: str = '') -> str:
 def reason_info(key: str) -> Dict[str, str]:
     info = REASONS[key]
     return {'key': key, **info, 'kind_label': KIND_LABELS[info['kind']]}
-
-
-def source_file_name(additional_data) -> str:
-    return ((additional_data or {}).get('parser_v2') or {}).get('source_file_name') or ''

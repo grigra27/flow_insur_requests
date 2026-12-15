@@ -25,6 +25,7 @@ from pathlib import Path
 from .models import InsuranceSummary, InsuranceOffer, SummaryCompanyStatus, SummaryTemplate
 from insurance_requests.models import InsuranceRequest
 from insurance_requests.decorators import admin_required, user_required
+from insurance_requests.request_kinds import request_dfa_search, request_kind_filter
 from .forms import (
     OfferForm, SummaryForm, AddOfferToSummaryForm, DealListFilterForm, TERRITORY_REQUIRED_MESSAGE,
     clean_required_territory,
@@ -144,6 +145,7 @@ def summary_list(request):
         if not is_filter_form_valid:
             return queryset
 
+        queryset = queryset.filter(request_kind_filter(cleaned_data.get('request_kind'), 'request__'))
         status = cleaned_data.get('status')
         if status:
             queryset = queryset.filter(status=status)
@@ -151,7 +153,7 @@ def summary_list(request):
         search = cleaned_data.get('search')
         if search:
             queryset = queryset.filter(
-                Q(request__dfa_number__icontains=search)
+                request_dfa_search(search, 'request__')
                 | Q(request__client_name__icontains=search)
                 | Q(request__inn__icontains=search)
                 | Q(selected_company__icontains=search)
@@ -688,7 +690,7 @@ def deal_list(request):
         search = filter_form.cleaned_data.get('search')
         if search:
             deals_queryset = deals_queryset.filter(
-                Q(request__dfa_number__icontains=search)
+                request_dfa_search(search, 'request__')
                 | Q(request__client_name__icontains=search)
                 | Q(request__inn__icontains=search)
                 | Q(selected_company__icontains=search)
@@ -1071,7 +1073,7 @@ def deal_summary(request, summary_id):
         'deal_closed_at': summary.deal_closed_at,
 
         # Основные данные заявки
-        'request_number': insurance_request.dfa_number,
+        'request_number': insurance_request.dfa_display if insurance_request.is_seized_property else insurance_request.dfa_number,
         'client_name': insurance_request.client_name,
         'client_inn': insurance_request.inn,
         'branch': insurance_request.get_branch_display() if hasattr(insurance_request, 'get_branch_display') else insurance_request.branch,
@@ -1485,6 +1487,38 @@ def generate_summary_file_v2(request, summary_id, version):
     ))
     response['Content-Disposition'] = f'attachment; filename="{filename}"'
     logger.info(f"Summary V2 ({version}) generated for summary {summary_id}: {filename}")
+    return response
+
+
+@user_required
+def generate_summary_pdf(request, summary_id):
+    """PDF-представление свода с предложениями и условиями страховых компаний."""
+    from core.pdf import render_pdf
+    from insurance_requests.application_export import attachment_disposition
+
+    summary = get_object_or_404(InsuranceSummary.objects.select_related('request'), pk=summary_id)
+    if summary.status != 'ready' and not request.user.is_superuser:
+        messages.error(request, 'Свод можно скачать только в статусе «Готов к отправке».')
+        return redirect('summaries:summary_detail', pk=summary_id)
+    offers = summary.get_offers_grouped_by_company()
+    groups = _offer_groups(
+        offers, offers, summary.get_company_totals(), summary.get_company_notes(),
+        selected_company=summary.selected_company or '',
+        response_lines=insurer_response.display_lines(summary, offers),
+        responses=insurer_response.company_responses(summary),
+    )
+    try:
+        pdf = render_pdf('summaries/summary_pdf.html', {
+            'summary': summary, 'offer_groups': groups,
+            'declined_companies': company_statuses.declined_company_names(summary),
+        })
+    except RuntimeError:
+        logger.exception('PDF export failed for summary %s', summary.pk)
+        messages.error(request, 'Не удалось сформировать PDF свода.')
+        return redirect('summaries:summary_detail', pk=summary_id)
+
+    response = HttpResponse(pdf, content_type='application/pdf')
+    response['Content-Disposition'] = attachment_disposition(f'Свод — {summary.request.dfa_display}.pdf')
     return response
 
 

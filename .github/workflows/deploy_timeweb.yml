@@ -57,7 +57,7 @@ jobs:
     - name: Run required Django checks and regression suite
       run: bash scripts/run_ci_checks.sh
 
-    - name: Check equipment assembly, pledge migration and policy matching on PostgreSQL
+    - name: Check equipment assembly, property migrations and policy matching on PostgreSQL
       env:
         DB_ENGINE: django.db.backends.postgresql
         DB_NAME: insflow_ci
@@ -66,7 +66,7 @@ jobs:
         DB_HOST: 127.0.0.1
         DB_PORT: '5432'
         ENABLE_HTTPS: 'False'
-      run: python manage.py test summaries.test_equipment_assembly_block summaries.test_policy_search insurance_requests.test_pledged_property.PledgeMigrationTests --noinput
+      run: python manage.py test summaries.test_equipment_assembly_block summaries.test_policy_search insurance_requests.test_pledged_property.PledgeMigrationTests insurance_requests.test_seized.SeizedMigrationTests --noinput
 
   build-and-deploy:
     needs: test

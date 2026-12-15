@@ -13,6 +13,7 @@ from core.business_time import response_deadline
 from core.constants import ALLIANCE_LEASING_NAME
 
 from .object_catalog import OBJECT_CLASSES, classify_request
+from .seized import seized_dfa_number, without_dfa_suffix
 
 
 class RiskRequestMode(models.TextChoices):
@@ -404,6 +405,7 @@ class InsuranceRequest(models.Model):
         null=True,
         verbose_name='Страхователь',
     )
+    is_seized_property = models.BooleanField(default=False, db_default=False, verbose_name='Изъятое имущество')
     is_pledged_property = models.BooleanField(default=False, verbose_name='Залоговое имущество')
     request_insurance_sum_from_insurers = models.BooleanField(
         default=False, verbose_name='Запросить страховую сумму у страховщиков',
@@ -444,14 +446,30 @@ class InsuranceRequest(models.Model):
             models.Index(fields=['created_by', 'created_at']),
             models.Index(fields=['created_at']),
         ]
+        constraints = [
+            models.CheckConstraint(
+                condition=~(models.Q(is_seized_property=True) & models.Q(is_pledged_property=True)),
+                name='request_exclusive_property_kind',
+                violation_error_message='Выберите только один вид имущества: изъятое или залоговое.',
+            ),
+        ]
     
     @property
+    def dfa_number_for_display(self):
+        if self.is_seized_property:
+            return without_dfa_suffix(self.dfa_number)
+        return self.dfa_number or ''
+
+    @property
     def dfa_display(self):
-        if self.dfa_number and self.dfa_number.strip() and self.dfa_number != 'Номер ДФА не указан':
-            base = self.dfa_number
-        else:
+        base = self.dfa_number_for_display
+        if not base.strip() or base == 'Номер ДФА не указан':
             base = f"#{self.id}"
-        return f'Залог к ДФА {base}' if self.is_pledged_property else base
+        if self.is_pledged_property:
+            return f'Залог к ДФА {base}'
+        if self.is_seized_property:
+            return seized_dfa_number(base)
+        return base
 
     @property
     def pledge_beneficiary(self):
@@ -485,7 +503,17 @@ class InsuranceRequest(models.Model):
 
     def get_display_name(self):
         """Добавляет номер объекта партии к отображаемому обозначению ДФА."""
-        base = self.dfa_display
+        return self._with_batch_position(self.dfa_display)
+
+    def get_badged_display_name(self):
+        """Заголовок рядом с бейджем изъятого имущества."""
+        if not self.is_seized_property:
+            return self.get_display_name()
+        number = self.dfa_number_for_display
+        base = number if number and number != 'Номер ДФА не указан' else f'#{self.pk}'
+        return self._with_batch_position(base)
+
+    def _with_batch_position(self, base):
         if self.item_count and self.item_count > 1 and self.item_no:
             return f"{base} / объект {self.item_no} из {self.item_count}"
         return base
@@ -1002,6 +1030,7 @@ class InsuranceRequest(models.Model):
             'object_description': self.object_description,
             'dfa_number': self.dfa_number,
             'is_pledged_property': self.is_pledged_property,
+            'is_seized_property': self.is_seized_property,
             'insured_party': self.insured_party,
             'pledge_owner_name': self.pledge_owner if self.is_pledged_property else '',
             'request_insurance_sum_from_insurers': (

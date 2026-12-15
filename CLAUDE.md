@@ -74,6 +74,8 @@ The email warning compares the current terms to `additional_data.email_pledge_te
 
 Pledged summaries are excluded from the Flow Polis search and v1 handoff until Policies supports pledge roles. The exchange and current snapshot endpoints enforce the same guard, including codes issued before reclassification. Existing policy links are still read by summary ID. Offer amounts, tariffs and the uniqueness of a company/year row follow the standard workflow.
 
+Seized assets use `is_seized_property`, mutually exclusive with pledge. A filename hint never sets the flag. The standard preset is shared by the Excel upload, preview and edit; editing applies it only on explicit request. Store the DFA number itself and add the marker for letters and export. Existing policy links are read by summary ID. New handoff and reverse linking are closed for seized summaries until both services validate the property kind. See [migration audit and recovery](docs/operations/seized_property_migration.md).
+
 Historical V1 requests (201 on prod, loaded until 2026-06-10) keep their **"1 file → 1 request"** shape: the whole object text lives in `object_description` (copied from the archived `vehicle_info` by `migrate_legacy_object_fields`), state in `condition`. We do not split them. `vehicle_info` / `asset_status` are a frozen V1 archive — never read or write them in code.
 
 JSON Schema v1 (`docs/insurance_request_format_package/insurance_request_schema_v1.json`) reflects this model: the schema carries `insured_object` (singular) per request, not an array.
