@@ -405,6 +405,7 @@ class InsuranceRequest(models.Model):
         null=True,
         verbose_name='Страхователь',
     )
+    property_kind_version = models.PositiveBigIntegerField(default=0, db_default=0, editable=False)
     is_seized_property = models.BooleanField(default=False, db_default=False, verbose_name='Изъятое имущество')
     is_pledged_property = models.BooleanField(default=False, verbose_name='Залоговое имущество')
     request_insurance_sum_from_insurers = models.BooleanField(
@@ -1002,8 +1003,32 @@ class InsuranceRequest(models.Model):
             # N рабочих часов по производственному календарю (core.business_time)
             self.response_deadline = response_deadline()
         
-        super().save(*args, **kwargs)
-    
+        kind_fields = {'is_seized_property', 'is_pledged_property'}
+        if not self._state.adding and (update_fields is None or kind_fields.intersection(update_fields)):
+            from django.db import transaction
+            from summaries.services.policy_reservation import check_kind_change
+
+            with transaction.atomic():
+                previous = type(self).objects.select_for_update().get(pk=self.pk)
+                if update_fields is not None:
+                    for field in kind_fields.difference(update_fields):
+                        setattr(self, field, getattr(previous, field))
+                self.property_kind_version = previous.property_kind_version
+                if self.property_kind != previous.property_kind:
+                    check_kind_change(previous)
+                    self.property_kind_version += 1
+                    if update_fields is not None:
+                        kwargs['update_fields'] = set(kwargs['update_fields']) | {'property_kind_version'}
+                return super().save(*args, **kwargs)
+
+        return super().save(*args, **kwargs)
+
+    @property
+    def property_kind(self):
+        if self.is_pledged_property:
+            return 'pledged'
+        return 'seized' if self.is_seized_property else 'ordinary'
+
     def get_moscow_time(self, field_name):
         """Возвращает время поля в московском часовом поясе"""
         try:

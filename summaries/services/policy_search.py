@@ -21,7 +21,10 @@ NO_MATCH = Q(pk__in=[])
 def parse_search_params(params, query_length=0):
     if query_length > 4096:
         raise ValueError('invalid_query')
-    result = {}
+    kinds = params.getlist('property_kind')
+    if len(kinds) > 1 or (kinds and kinds[0] not in ('ordinary', 'seized')):
+        raise ValueError('invalid_property_kind')
+    result = {'property_kind': kinds[0] if kinds else 'ordinary'}
     for name, limit in (('dfa', 100), ('inn', 12), ('q', 100)):
         values = params.getlist(name)
         value = values[0] if values else ''
@@ -88,7 +91,7 @@ def _manual_condition(query):
     return condition
 
 
-def search_summaries(*, dfa='', inn='', q='', page=1, summary_ids=()):
+def search_summaries(*, dfa='', inn='', q='', page=1, summary_ids=(), property_kind='ordinary', contract=1):
     empty = {'results': [], 'page': page, 'has_next': False}
     if not (dfa or inn or q or summary_ids):
         return empty
@@ -100,7 +103,7 @@ def search_summaries(*, dfa='', inn='', q='', page=1, summary_ids=()):
     candidates = (_manual_condition(q) if q else exact | structure | base | same_client) | hinted
     summaries = (
         InsuranceSummary.objects.filter(
-            status='completed_accepted', request__is_pledged_property=False, request__is_seized_property=False,
+            status='completed_accepted', request__is_pledged_property=False, request__is_seized_property=property_kind == 'seized',
         )
         .exclude(selected_company__isnull=True).exclude(selected_company='')
         .filter(candidates)
@@ -110,7 +113,7 @@ def search_summaries(*, dfa='', inn='', q='', page=1, summary_ids=()):
             'request__id', 'request__dfa_number', 'request__client_name', 'request__inn',
             'request__insurance_type', 'request__brand', 'request__model',
             'request__object_description', 'request__source_object_count', 'request__is_pledged_property',
-            'request__item_no', 'request__item_count',
+            'request__item_no', 'request__item_count', 'request__is_seized_property',
         )
         .annotate(
             match_rank=Case(
@@ -152,4 +155,7 @@ def search_summaries(*, dfa='', inn='', q='', page=1, summary_ids=()):
             'item_no': source.item_no or 1, 'item_count': source.item_count or 1,
             'match_kind': kinds[summary.match_rank], 'match_label': label,
         })
+    if contract == 2:
+        for result in results:
+            result['property_kind'] = property_kind
     return {'results': results, 'page': page, 'has_next': len(rows) > PAGE_SIZE}

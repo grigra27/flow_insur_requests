@@ -3,6 +3,7 @@ name: 🚀 Deploy to Timeweb with HTTPS
 on:
   push:
     branches: [ main ]
+  workflow_dispatch:
 
 env:
   DOCKER_IMAGE: ghcr.io/${{ github.repository }}:timeweb-latest
@@ -66,9 +67,10 @@ jobs:
         DB_HOST: 127.0.0.1
         DB_PORT: '5432'
         ENABLE_HTTPS: 'False'
-      run: python manage.py test summaries.test_equipment_assembly_block summaries.test_policy_search insurance_requests.test_pledged_property.PledgeMigrationTests insurance_requests.test_seized.SeizedMigrationTests --noinput
+      run: python manage.py test summaries.test_equipment_assembly_block summaries.test_policy_search summaries.test_policy_handoff insurance_requests.test_pledged_property.PledgeMigrationTests insurance_requests.test_seized.SeizedMigrationTests --noinput
 
   build-and-deploy:
+    if: github.ref == 'refs/heads/main'
     needs: test
     runs-on: ubuntu-latest
     
@@ -153,6 +155,7 @@ jobs:
         TIMEWEB_SUBDOMAINS: ${{ secrets.TIMEWEB_SUBDOMAINS }}
         VK_BACKUP_TOKEN: ${{ secrets.VK_BACKUP_TOKEN }}
         VK_BACKUP_PEER_ID: ${{ secrets.VK_BACKUP_PEER_ID }}
+        FLOW_SEIZED_LINK_ENABLED: ${{ vars.FLOW_SEIZED_LINK_ENABLED }}
         FLOW_HANDOFF_ENABLED: ${{ vars.FLOW_HANDOFF_ENABLED }}
         FLOW_SERVICE_TOKEN: ${{ secrets.FLOW_SERVICE_TOKEN }}
         FLOW_HANDOFF_GROUP: ${{ vars.FLOW_HANDOFF_GROUP }}
@@ -210,6 +213,7 @@ jobs:
         # VK backup delivery (daily pg_dump → VK community → user DM)
         VK_BACKUP_TOKEN=${VK_BACKUP_TOKEN}
         VK_BACKUP_PEER_ID=${VK_BACKUP_PEER_ID}
+        FLOW_SEIZED_LINK_ENABLED=${FLOW_SEIZED_LINK_ENABLED:-False}
         FLOW_HANDOFF_ENABLED=${FLOW_HANDOFF_ENABLED:-False}
         FLOW_SERVICE_TOKEN=${FLOW_SERVICE_TOKEN}
         FLOW_HANDOFF_GROUP=${FLOW_HANDOFF_GROUP}

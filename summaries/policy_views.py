@@ -19,9 +19,11 @@ from insurance_requests.decorators import has_user_access, user_required
 from .models import InsuranceSummary, PolicyHandoffCode, PolicyVariantDecision
 from .services.policy_handoff import (
     InactiveAcceptance, can_start, digest, policy_links, polis_base_url,
-    snapshot_and_options,
+    snapshot_and_options, _registry_status,
 )
 from .services.policy_search import parse_search_params, search_summaries
+from .services import policy_reservation
+import requests
 
 
 def in_pilot(user):
@@ -35,7 +37,7 @@ def handoff_context(user, summary):
     links = policy_links(summary, allow_start=settings.FLOW_HANDOFF_ENABLED and in_pilot(user))
     if summary.request.is_pledged_property:
         return {**(links or {}), 'pledged': True, 'linking_blocked': True}
-    if summary.request.is_seized_property:
+    if summary.request.is_seized_property and not can_start(summary, contract=(links or {}).get('contract', 1)):
         return {**(links or {}), 'seized': True, 'linking_blocked': True}
     return links
 
@@ -66,6 +68,20 @@ def service_handoff(view):
     return wrapper
 
 
+def _contract(request):
+    return 2 if request.headers.get('X-Flow-Property-Contract') == '2' else 1
+
+
+def _registry_contract(summary):
+    if not (summary.request.is_seized_property and settings.FLOW_SEIZED_LINK_ENABLED):
+        return 1
+    try:
+        data = _registry_status(polis_base_url(), summary.pk)
+        return 2 if data.get('property_kind_contract') == 2 else 1
+    except (ValueError, TypeError, AttributeError, requests.RequestException):
+        return 1
+
+
 def _error(request, summary, message, status):
     return render(request, 'summaries/policy_notice.html', {'summary': summary, 'message': message}, status=status)
 
@@ -77,9 +93,10 @@ def start(request, summary_id):
     summary = get_object_or_404(InsuranceSummary, pk=summary_id)
     if summary.request.is_pledged_property:
         return _error(request, summary, 'Оформление из залогового свода в «Полисах» недоступно.', 409)
-    if summary.request.is_seized_property:
+    contract = _registry_contract(summary)
+    if summary.request.is_seized_property and not can_start(summary, contract=contract):
         return _error(request, summary, 'Оформление и привязка полисов для изъятого имущества из свода недоступны.', 409)
-    if not can_start(summary):
+    if not can_start(summary, contract=contract):
         return _error(request, summary, 'Начать оформление можно из акцептованного свода с выбранной компанией.', 409)
     variants = summary.get_company_available_variants(summary.selected_company)
     if len(variants) > 1 and summary.selected_franchise_variant not in variants:
@@ -99,6 +116,7 @@ def _open_polis(request, summary):
     code = secrets.token_urlsafe(32)
     PolicyHandoffCode.objects.create(
         summary=summary, issued_by=request.user, digest=digest(code), expires_at=now + timedelta(minutes=10),
+        property_kind=summary.request.property_kind, property_kind_version=summary.request.property_kind_version,
     )
     response = redirect(f'{base}/flow/from-zs/?{urlencode({"code": code})}')
     response['Referrer-Policy'] = 'no-referrer'
@@ -126,7 +144,10 @@ def exchange(request):
         ticket = PolicyHandoffCode.objects.select_related('summary__request', 'issued_by').get(digest=key)
         if not (ticket.issued_by.is_active and has_user_access(ticket.issued_by) and in_pilot(ticket.issued_by)):
             return JsonResponse({'error': 'access_revoked'}, status=403)
-        return _current(ticket.summary)
+        source = ticket.summary.request
+        if (ticket.property_kind, ticket.property_kind_version) != (source.property_kind, source.property_kind_version):
+            return JsonResponse({'error': 'property_kind_changed'}, status=409)
+        return _current(ticket.summary, _contract(request))
 
 
 @service_handoff
@@ -136,19 +157,21 @@ def search(request):
         params = parse_search_params(request.GET, len(request.META.get('QUERY_STRING', '')))
     except ValueError as error:
         return JsonResponse({'error': str(error)}, status=400)
-    return JsonResponse(search_summaries(**params))
+    if params['property_kind'] == 'seized' and (_contract(request) != 2 or not settings.FLOW_SEIZED_LINK_ENABLED):
+        return JsonResponse({'error': 'property_kind_unavailable'}, status=409)
+    return JsonResponse(search_summaries(**params, contract=_contract(request)))
 
 
 @service_handoff
 @require_GET
 def current(request, summary_id):
     summary = get_object_or_404(InsuranceSummary.objects.select_related('request'), pk=summary_id)
-    return _current(summary)
+    return _current(summary, _contract(request))
 
 
-def _current(summary):
+def _current(summary, contract):
     try:
-        snapshot, _ = snapshot_and_options(summary)
+        snapshot, _ = snapshot_and_options(summary, contract=contract)
     except InactiveAcceptance:
         return JsonResponse({'error': 'inactive_acceptance'}, status=409)
     return JsonResponse({'snapshot': snapshot})
@@ -161,7 +184,7 @@ def choose_variant(request, summary_id):
     with transaction.atomic():
         summary = get_object_or_404(InsuranceSummary.objects.select_for_update().select_related('request'), pk=summary_id)
         try:
-            snapshot, options = snapshot_and_options(summary)
+            snapshot, options = snapshot_and_options(summary, contract=_registry_contract(summary))
         except InactiveAcceptance as exc:
             return _error(request, summary, str(exc), 409)
         message = ''
@@ -184,3 +207,35 @@ def choose_variant(request, summary_id):
         return render(request, 'summaries/policy_variant.html', {
             'summary': summary, 'snapshot': snapshot, 'options': options, 'message': message,
         }, status=status)
+
+
+@csrf_exempt
+@service_handoff
+@require_POST
+def reserve_link(request, summary_id, operation):
+    if _contract(request) != 2:
+        return JsonResponse({'error': 'property_contract_required'}, status=409)
+    try:
+        data = json.loads(request.body)
+        revision, kind, version = (data[key] for key in ('revision', 'property_kind', 'property_kind_version'))
+        if (not isinstance(revision, str) or len(revision) != 64 or kind not in ('ordinary', 'seized')
+                or type(version) is not int or not 0 <= version < 2**63):
+            raise ValueError
+    except (ValueError, KeyError, TypeError):
+        return JsonResponse({'error': 'invalid_operation'}, status=400)
+    try:
+        policy_reservation.reserve(summary_id, operation, revision, kind, version)
+    except (InactiveAcceptance, InsuranceSummary.DoesNotExist):
+        return JsonResponse({'error': 'stale_operation'}, status=409)
+    return JsonResponse({'operation': str(operation), 'state': 'pending'})
+
+
+@csrf_exempt
+@service_handoff
+@require_POST
+def finish_link(request, operation):
+    if _contract(request) != 2:
+        return JsonResponse({'error': 'property_contract_required'}, status=409)
+    if not policy_reservation.finish(operation, 'committed'):
+        return JsonResponse({'error': 'unknown_operation'}, status=409)
+    return JsonResponse({'operation': str(operation), 'state': 'committed'})

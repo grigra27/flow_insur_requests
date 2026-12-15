@@ -6,6 +6,7 @@ from django.contrib import messages
 from django.contrib.auth import login, logout
 from django.http import JsonResponse, HttpResponse
 from django.views.decorators.http import require_http_methods
+from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator, EmptyPage, PageNotAnInteger
 from django.core.files import File
 from django.core.files.base import ContentFile
@@ -1409,8 +1410,20 @@ def _risk_form_context(insurance_request):
 
 
 @user_required
-@transaction.atomic
 def edit_request(request, pk):
+    if request.method == 'POST':
+        from summaries.models import PolicyLinkReservation
+        from summaries.services.policy_reservation import reconcile
+
+        pending = PolicyLinkReservation.objects.filter(summary__request_id=pk, state='pending')
+        for reservation in pending.iterator():
+            if not reconcile(reservation):
+                break
+    return _edit_request(request, pk)
+
+
+@transaction.atomic
+def _edit_request(request, pk):
     """Редактирование заявки с улучшенной предзаполнением формы"""
     queryset = InsuranceRequest.objects.select_for_update() if request.method == 'POST' else InsuranceRequest.objects
     insurance_request = get_object_or_404(queryset, pk=pk)
@@ -1430,8 +1443,14 @@ def edit_request(request, pk):
                 post.pop('apply_seized_preset', None)
                 messages.info(request, 'Предзаполнение применено. Проверьте поля и сохраните заявку.')
         form = InsuranceRequestForm(post, instance=insurance_request)
-        if form.is_valid() and not applying:
-            updated_request = form.save()
+        valid = form.is_valid()
+        if valid and not applying:
+            try:
+                updated_request = form.save()
+            except ValidationError as exc:
+                form.add_error(None, exc)
+                valid = False
+        if valid and not applying:
             risks_changed = previous_risks != requested_risks(updated_request)
             seized_changed = previous_seized != updated_request.is_seized_property or (
                 updated_request.is_seized_property and (previous_terms != seized_document_terms(updated_request) or risks_changed)
