@@ -68,13 +68,18 @@ def v2_contour(user) -> bool:
 def save_response(summary: InsuranceSummary, company_name: str, values: Dict, template_version: int,
                   user=None) -> InsurerResponse:
     """Создаёт или обновляет «Ответ СК». В values — только поля блоков, нужных по заявке;
-    поля, которых нет в values, сбрасываются к пустым (новый файл заменяет прежний ответ)."""
+    отсутствующие поля сбрасываются. Для изъятых заявок сохраняются ранее заполненные C/E."""
     from ..equipment_assembly import clean_values
     from ..response_sections import EQUIPMENT_ASSEMBLY
 
     values = dict(values)
     values.update(clean_values(values if EQUIPMENT_ASSEMBLY.is_required(summary.request) else {}))
     defaults = {fld.name: values.get(fld.name, None if fld.kind in ('money', 'rate') else '') for fld in all_fields()}
+    if summary.request.is_seized_property:
+        # An active template no longer asks for C/E. A replacement file must retain the old answer.
+        for field in ('ce_risks_status', 'ce_risks_comment'):
+            if field not in values:
+                defaults.pop(field, None)
     defaults['template_version'] = template_version
     if user is not None and getattr(user, 'is_authenticated', False):
         defaults['created_by'] = user
@@ -206,6 +211,8 @@ def display_lines(summary: InsuranceSummary, company_names) -> Dict[str, dict]:
         for section in sections:
             main, *extra = section.fields
             label = section.short_title or section.title
+            if summary.request.is_seized_property and section.key == 'ce_risks':
+                label += ' · ранее полученный ответ'
             value = getattr(response, main.name, None) if response else None
             if value in (None, ''):
                 lines.append({'label': label, 'text': 'нет данных', 'missing': True})

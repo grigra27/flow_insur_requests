@@ -9,7 +9,7 @@ from django.core.exceptions import ValidationError
 from django.utils import timezone
 from core.constants import ALLIANCE_LEASING_NAME
 from .models import InsuranceRequest, RequestAttachment
-from .seized import SEIZED_MARKER, preset_for_form, without_dfa_suffix
+from .seized import SEIZED_MARKER, preset_for_form, seized_issues, without_dfa_suffix
 import os
 import re
 import logging
@@ -428,6 +428,13 @@ class ParserV2PreviewForm(PropertyKindFieldsMixin, forms.Form):
         super().__init__(*args, **kwargs)
         if not self.is_bound and not self.initial.get('branch'):
             self.initial['branch'] = DEFAULT_BRANCH
+
+    def clean(self):
+        cleaned = super().clean()
+        for field, issue in seized_issues(cleaned).items():
+            if field in cleaned:
+                self.add_error(field, issue)
+        return cleaned
 
     def to_request_fields(self):
         """Return model-safe values without blocking request creation."""

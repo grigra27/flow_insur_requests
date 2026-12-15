@@ -9,6 +9,10 @@
     {% csrf_token %}
     {{ form.draft_id }}
     {{ form.seized_preset_applied }}
+    {% if seized_suggested %}
+    {# Prevent Enter in a text field from implicitly activating the first scenario button. #}
+    <button type="submit" disabled hidden aria-hidden="true"></button>
+    {% endif %}
     {% if form.non_field_errors %}<div class="alert alert-danger">{{ form.non_field_errors }}</div>{% endif %}
 
     <div class="rf-head">
@@ -24,6 +28,21 @@
     </div>
 
     {% include "insurance_requests/includes/_upload_steps.html" with step=2 %}
+
+    {% if seized_suggested %}
+    <section id="rf-seized-choice" data-choice="{{ seized_choice }}" class="alert {% if seized_choice_pending %}alert-warning{% else %}alert-light border{% endif %}">
+        <h2 class="h6 mb-1" id="rf-seized-choice-title">{% if seized_choice_pending %}Возможно, это изъятое имущество{% else %}Сценарий подтверждён{% endif %}</h2>
+        <p class="mb-2" id="rf-seized-choice-note">
+            {% if seized_choice_pending %}В названии файла есть отметка об изъятии. Подтвердите, как оформить заявку{% if is_batch %} и все объекты партии{% endif %}.
+            {% elif seized_choice == 'seized' %}Выбрано изъятое имущество. Проверьте реквизиты, территорию и условия хранения.
+            {% else %}Подтверждено оформление без режима изъятого имущества.{% endif %}
+        </p>
+        <div class="d-flex flex-wrap gap-2">
+            <button type="submit" name="seized_decision" value="seized" formnovalidate class="btn btn-sm btn-outline-dark">Оформить как изъятое имущество</button>
+            <button type="submit" name="seized_decision" value="ordinary" formnovalidate class="btn btn-sm btn-outline-dark">Продолжить без режима изъятия</button>
+        </div>
+    </section>
+    {% endif %}
 
     <div class="row">
         <div class="col-lg-9">
@@ -151,7 +170,7 @@
             <div class="rf-actionbar__info">{% if is_batch %}Будет создано заявок: <b id="rf-create-count">{{ batch_size }}</b> из {{ batch_size }}{% else %}Будет создана <b>1</b> заявка{% endif %}</div>
             <div class="rf-actionbar__buttons">
                 <a href="{% url 'insurance_requests:upload_excel' %}" class="btn btn-outline-secondary">Отмена</a>
-                <button type="submit" class="btn btn-success">
+                <button type="submit" class="btn btn-success" id="rf-create-request"{% if seized_choice_pending %} disabled{% endif %}>
                     <i class="bi bi-check-circle"></i>
                     {% if is_batch %}Создать партию из {{ batch_size }} заявок{% else %}Создать заявку{% endif %}
                 </button>

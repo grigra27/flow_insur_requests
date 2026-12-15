@@ -16,6 +16,7 @@ from openpyxl import load_workbook
 
 from core.templates import EmailTemplateGenerator
 from insurance_requests.models import InsuranceRequest
+from insurance_requests.seized import PRESET
 from summaries.models import InsuranceOffer, InsuranceSummary, InsurerResponse
 from summaries.response_sections import CE_RISKS, CE_RISKS_SINCE, required_sections
 from summaries.response_template import build_v2
@@ -48,9 +49,9 @@ class CeRisksRuleTests(SimpleTestCase):
         self.assertEqual(field.match_choice('нет'), 'none')
 
 
-def _filled(workbook, blocks):
+def _filled(workbook, blocks, *, company='Согаз'):
     ws = workbook['Ответ СК']
-    ws['B2'], ws['B3'] = 'Согаз', 'Российская Федерация'
+    ws['B2'], ws['B3'] = company, 'Российская Федерация'
     for col, value in zip('BDEF', (7_300_000, 200_000, 0, 1)):
         ws[f'{col}6'] = value
     for name, value in blocks.items():
@@ -125,6 +126,37 @@ class CeRisksFlowTests(TestCase):
         ws = load_workbook(BytesIO(SummaryExportV2Service().generate(self.summary, is_client_version=True).getvalue()))['Свод']
         titles = [ws.cell(row=9, column=c).value for c in range(1, ws.max_column + 1)]
         self.assertNotIn('Доп. риски C/E', titles)
+
+    def test_corrected_seized_request_leaves_ce_only_in_the_historical_response(self):
+        original = load_workbook(BytesIO(build_v2(self.request_obj, self.summary.pk)))
+        result = self._upload(_filled(original, {
+            'resp_inspection_status': 'Осмотр не требуется',
+            'resp_ce_risks_status': 'Включены частично',
+            'resp_ce_risks_comment': 'Учебный старый ответ',
+        }))
+        self.assertTrue(result['success'], result)
+        InsuranceRequest.objects.filter(pk=self.request_obj.pk).update(
+            **PRESET, is_seized_property=True, has_casco_ce=False,
+        )
+        self.request_obj.refresh_from_db()
+        self.summary.refresh_from_db()
+        workbook = load_workbook(BytesIO(build_v2(self.request_obj, self.summary.pk)))
+        sheet, ref = next(iter(workbook.defined_names['resp_ce_risks_status'].destinations))
+        self.assertTrue(workbook[sheet][ref.replace('$', '')].protection.locked)
+        self.assertIn('Изъятое', workbook['Ответ СК']['A12'].value)
+        result = self._upload(_filled(workbook, {
+            'resp_inspection_status': 'Осмотр не требуется',
+            'resp_rnpk_status': 'Включены',
+        }, company='Альфа'))
+        self.assertTrue(result['success'], result)
+        from summaries.services.insurer_response import save_response
+
+        save_response(self.summary, 'Согаз', {'coverage_territory': 'РФ'}, InsurerResponse.TEMPLATE_V2)
+        response = InsurerResponse.objects.get(summary=self.summary, company_name='Согаз')
+        self.assertEqual((response.ce_risks_status, response.ce_risks_comment), ('partial', 'Учебный старый ответ'))
+        ws = load_workbook(BytesIO(SummaryExportV2Service().generate(self.summary, is_client_version=True).getvalue()))['Свод']
+        titles = [ws.cell(row=9, column=c).value for c in range(1, ws.max_column + 1)]
+        self.assertIn('Доп. риски C/E (ранее)', titles)
 
     def test_email_points_to_template_block(self):
         body = EmailTemplateGenerator().generate_email_body(self.request_obj.to_dict() | {'has_casco_ce': True})

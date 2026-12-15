@@ -26,7 +26,7 @@ from django.utils import timezone
 from django.utils.text import get_valid_filename
 
 from core.pdf import render_pdf
-from .seized import is_seized_request
+from .seized import is_seized_request, requests_vehicle_term, seized_document_terms
 
 
 MOSCOW_TZ = pytz.timezone('Europe/Moscow')
@@ -213,8 +213,8 @@ def _risk_items(r):
         ]
     else:
         items = [
-            _flag('Автозапуск', r.has_autostart),
-            _flag('КАСКО кат. C/E', r.has_casco_ce),
+            _flag('Автозапуск', requests_vehicle_term(r, 'has_autostart')),
+            _flag('КАСКО кат. C/E', requests_vehicle_term(r, 'has_casco_ce')),
             _flag('Перевозка', r.has_transportation),
             _flag('Строительно-монтажные работы', True) if r.has_construction_work else None,
             _info('Комплектов ключей', r.key_completeness),
@@ -334,8 +334,10 @@ def batch_members(insurance_request) -> list:
 
 def compatible_batch_property_terms(insurance_request, members):
     terms = insurance_request.pledge_terms
+    seized_terms = seized_document_terms(insurance_request) if insurance_request.is_seized_property else None
     return all(
         member.pledge_terms == terms and member.is_seized_property == insurance_request.is_seized_property
+        and (seized_terms is None or seized_document_terms(member) == seized_terms)
         for member in members
     )
 
@@ -382,7 +384,7 @@ def build_batch_application_context(insurance_request) -> dict:
         })
 
     # КАСКО C/E — флаг объекта: в партии он «Да», если он есть хотя бы у одного объекта.
-    if any(member.has_casco_ce for member in members):
+    if any(requests_vehicle_term(member, 'has_casco_ce') for member in members):
         for line in context['tile_rows']:
             for tile in line:
                 if tile and tile['label'] == 'КАСКО кат. C/E':

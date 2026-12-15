@@ -6,7 +6,7 @@ import logging
 from string import Template
 
 from core.constants import ALLIANCE_LEASING_NAME
-from insurance_requests.seized import seized_dfa_number
+from insurance_requests.seized import requests_vehicle_term, seized_dfa_number
 
 logger = logging.getLogger(__name__)
 
@@ -283,7 +283,7 @@ ${lease_term_text}
         
         template_data['avtozapusk_text'] = (
             'Обратите внимание, у предмета лизинга имеется автозапуск.\n'
-            if data.get('has_autostart') else ''
+            if requests_vehicle_term(data, 'has_autostart') else ''
         )
         
         template_data['casco_type_ce'] = (
@@ -294,7 +294,7 @@ ${lease_term_text}
         '- переворот\n'
         '- опрокидывание. \n'
         'Просим Вас указывать, что тарифы даны с расширенными рисками.'
-            if data.get('has_casco_ce') else ''
+            if requests_vehicle_term(data, 'has_casco_ce') else ''
         )
         
         # Transportation and construction work parameters

@@ -82,6 +82,11 @@ def download_response_template_v2(request, summary_id=None):
         content, filename = build_v2(), 'otvet_strahovshika_v2_obshchiy.xlsx'
     else:
         summary = get_object_or_404(InsuranceSummary.objects.select_related('request'), pk=summary_id)
+        from insurance_requests.views import _seized_output_redirect
+
+        blocked = _seized_output_redirect(request, summary.request)
+        if blocked:
+            return blocked
         digits = re.sub(r'[^\d]', '', summary.request.dfa_number or '') or str(summary.pk)
         kind = 'zalog_' if summary.request.is_pledged_property else ''
         content, filename = build_v2(summary.request, summary.pk), f'otvet_strahovshika_v2_{kind}{digits}.xlsx'
