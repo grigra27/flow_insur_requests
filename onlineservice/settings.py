@@ -463,3 +463,5 @@ FLOW_HANDOFF_ENABLED = config('FLOW_HANDOFF_ENABLED', default=False, cast=bool)
 FLOW_SERVICE_TOKEN = config('FLOW_SERVICE_TOKEN', default='')
 FLOW_POLIS_BASE_URL = config('FLOW_POLIS_BASE_URL', default='https://polis.insflow.ru')
 FLOW_HANDOFF_GROUP = config('FLOW_HANDOFF_GROUP', default='')
+
+FLOW_SEIZED_LINK_ENABLED = config('FLOW_SEIZED_LINK_ENABLED', default=False, cast=bool)

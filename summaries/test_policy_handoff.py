@@ -261,3 +261,71 @@ class PolicyHandoffTests(TestCase):
         unavailable = self.client.get(url)
         self.assertContains(unavailable,'Не удалось проверить связь')
         self.assertNotContains(unavailable, self.start)
+
+
+@override_settings(FLOW_HANDOFF_ENABLED=True, FLOW_SEIZED_LINK_ENABLED=True,
+                   FLOW_POLIS_BASE_URL='http://127.0.0.1:8901', FLOW_SERVICE_TOKEN='service-test-key')
+class PropertyContractTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        from insurance_requests.seized import PRESET
+
+        cls.source = InsuranceRequest.objects.create(
+            dfa_number='0001-А Изъятое', is_seized_property=True, object_description='Учебный объект', **PRESET,
+        )
+        cls.summary = InsuranceSummary.objects.create(
+            request=cls.source, status='completed_accepted', selected_company='Абсолют', completed_at=timezone.now(),
+        )
+        InsuranceOffer.objects.create(
+            summary=cls.summary, company_name='Абсолют', insurance_year=1,
+            insurance_sum=1000, premium_with_franchise_1=100,
+        )
+        cls.current = reverse('flow_current', args=[cls.summary.pk])
+
+    def setUp(self):
+        self.auth = {'HTTP_AUTHORIZATION': 'Bearer service-test-key', 'HTTP_X_FLOW_PROPERTY_CONTRACT': '2'}
+
+    def test_seized_snapshot_and_search_require_version_and_release_flag(self):
+        old = dict(self.auth)
+        old.pop('HTTP_X_FLOW_PROPERTY_CONTRACT')
+        self.assertEqual(self.client.get(self.current, **old).status_code, 409)
+        snapshot = self.client.get(self.current, **self.auth).json()['snapshot']
+        self.assertEqual((snapshot['schema_version'], snapshot['property_kind'], snapshot['dfa_number']), (2, 'seized', '0001-А'))
+        self.assertEqual(snapshot['client_inn'], snapshot['policyholder_inn'])
+        ordinary = InsuranceRequest.objects.create(dfa_number=self.source.dfa_number)
+        InsuranceSummary.objects.create(request=ordinary, status='completed_accepted', selected_company='Абсолют')
+        search = reverse('flow_summary_search')
+        response = self.client.get(search, {'summary_ids': self.summary.pk, 'property_kind': 'seized'}, **self.auth)
+        self.assertEqual([row['summary_id'] for row in response.json()['results']], [self.summary.pk])
+        self.assertEqual(self.client.get(search, {'summary_ids': self.summary.pk}, **self.auth).json()['results'], [])
+        with override_settings(FLOW_SEIZED_LINK_ENABLED=False):
+            self.assertEqual(self.client.get(self.current, **self.auth).status_code, 409)
+
+    @patch('summaries.services.policy_reservation._registry_status')
+    def test_reservation_blocks_edit_until_result_and_live_links_checked(self, registry):
+        from django.core.exceptions import ValidationError
+        from uuid import uuid4
+        from .services import policy_reservation
+
+        registry.return_value = {'property_kind_contract': 2, 'links': []}
+        snapshot = self.client.get(self.current, **self.auth).json()['snapshot']
+        keys = ('revision', 'property_kind', 'property_kind_version')
+        data = {k: snapshot[k] for k in keys}
+        operation = uuid4()
+        reserve = f'/internal/flow/v1/summaries/{self.summary.pk}/link-operations/{operation}/reserve/'
+        self.assertEqual(self.client.post(reserve, data, content_type='application/json').status_code, 401)
+        wrong = dict(data, property_kind='ordinary')
+        self.assertEqual(self.client.post(reserve, wrong, content_type='application/json', **self.auth).status_code, 409)
+        for _ in range(2):
+            self.assertEqual(self.client.post(reserve, data, content_type='application/json', **self.auth).status_code, 200)
+        self.source.is_seized_property = False
+        with self.assertRaisesMessage(ValidationError, 'уточняется результат'):
+            self.source.save(update_fields=['is_seized_property'])
+        self.assertTrue(policy_reservation.finish(operation, 'committed'))
+        registry.return_value['links'] = [{'policy_id': 1}]
+        with self.assertRaisesMessage(ValidationError, 'сначала удалите связь'):
+            self.source.save(update_fields=['is_seized_property'])
+        registry.return_value['links'] = []
+        self.source.save(update_fields=['is_seized_property'])
+        self.assertEqual(self.source.property_kind_version, 1)
+        self.assertEqual(self.client.post(reserve, data, content_type='application/json', **self.auth).status_code, 409)

@@ -1067,6 +1067,8 @@ class UserDailyActivity(models.Model):
 
 class PolicyHandoffCode(models.Model):
     """Однократный переход сотрудника к оформлению полиса. Хранится только хеш кода."""
+    property_kind = models.CharField(max_length=8, default='ordinary', db_default='ordinary')
+    property_kind_version = models.PositiveBigIntegerField(default=0, db_default=0)
     digest = models.CharField(max_length=64, unique=True)
     summary = models.ForeignKey(InsuranceSummary, on_delete=models.CASCADE)
     issued_by = models.ForeignKey(User, on_delete=models.CASCADE)
@@ -1080,3 +1082,23 @@ class PolicyVariantDecision(models.Model):
     variant = models.PositiveSmallIntegerField()
     user = models.ForeignKey(User, null=True, on_delete=models.SET_NULL)
     created_at = models.DateTimeField(auto_now_add=True)
+
+
+class PolicyLinkReservation(models.Model):
+    """Блокирует смену вида заявки до известного результата записи в Полисах."""
+
+    class State(models.TextChoices):
+        PENDING = 'pending'
+        COMMITTED = 'committed'
+        ABORTED = 'aborted'
+
+    id = models.UUIDField(primary_key=True)
+    summary = models.ForeignKey(InsuranceSummary, on_delete=models.PROTECT)
+    revision = models.CharField(max_length=64)
+    property_kind = models.CharField(max_length=8)
+    property_kind_version = models.PositiveBigIntegerField()
+    state = models.CharField(max_length=9, choices=State.choices, default=State.PENDING)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [models.Index(fields=['summary', 'state'])]

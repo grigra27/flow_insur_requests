@@ -475,7 +475,9 @@ class SeizedMigrationTests(TransactionTestCase):
         self.assertEqual(OldRequest.objects.get(pk=seized.pk).dfa_number, numbers[1])
 
         MigrationExecutor(connection).migrate(added)
-        migrated = list(InsuranceRequest.objects.order_by('pk'))
+        migrated_state = executor.loader.project_state(added)
+        MigratedRequest = migrated_state.apps.get_model('insurance_requests', 'InsuranceRequest')
+        migrated = list(MigratedRequest.objects.order_by('pk'))
         self.assertEqual([request.dfa_number for request in migrated],
                          [numbers[0], numbers[0], *numbers[2:]])
         self.assertEqual([request.is_seized_property for request in migrated], [False, True, True, True, False])
@@ -486,6 +488,7 @@ class SeizedMigrationTests(TransactionTestCase):
         edit = RequestFieldEdit.objects.get(pk=edit.pk)
         self.assertEqual((edit.request_id, edit.modified_value), (seized.pk, numbers[1]))
         from .application_export import render_application_pdf
-        text = pdf_text(render_application_pdf(migrated[1]))
+        MigrationExecutor(connection).migrate(latest)
+        text = pdf_text(render_application_pdf(InsuranceRequest.objects.get(pk=seized.pk)))
         self.assertIn('ИЗЪЯТОЕ ИМУЩЕСТВО', text)
         self.assertNotIn('Старая охрана', text)

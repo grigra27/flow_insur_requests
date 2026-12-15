@@ -10,6 +10,7 @@ from django.conf import settings
 
 from core.text import plural_form
 from summaries.models import InsurerResponse
+from insurance_requests.seized import PRESET, seized_issues, without_dfa_suffix
 
 
 class InactiveAcceptance(ValueError):
@@ -30,10 +31,12 @@ def polis_base_url():
     return base
 
 
-def can_start(summary):
+def can_start(summary, *, contract=1):
     return (
         not summary.request.is_pledged_property
-        and not summary.request.is_seized_property
+        and (not summary.request.is_seized_property or (
+            contract == 2 and settings.FLOW_SEIZED_LINK_ENABLED and not seized_issues(summary.request)
+        ))
         and summary.status == 'completed_accepted'
         and bool(summary.selected_company)
     )
@@ -74,12 +77,12 @@ def _response_extras(summary):
     return extra
 
 
-def snapshot_and_options(summary):
+def snapshot_and_options(summary, *, contract=1):
     if summary.request.is_pledged_property:
         raise InactiveAcceptance('Оформление из залогового свода в «Полисах» недоступно.')
-    if summary.request.is_seized_property:
+    if summary.request.is_seized_property and not can_start(summary, contract=contract):
         raise InactiveAcceptance('Оформление и привязка полисов для изъятого имущества из свода недоступны.')
-    if not can_start(summary):
+    if not can_start(summary, contract=contract):
         raise InactiveAcceptance('Свод больше не акцептован или не выбрана страховая компания.')
     request = summary.request
     offers = list(summary.offers.filter(is_valid=True, company_name=summary.selected_company).order_by('insurance_year'))
@@ -113,9 +116,22 @@ def snapshot_and_options(summary):
         'offers': options.get(variant, []),
         'extras': _response_extras(summary),
     }
+    if request.is_seized_property:
+        data.update(
+            schema_version=2, dfa_number=without_dfa_suffix(request.dfa_number),
+            client_name=PRESET['client_name'], client_inn=PRESET['inn'],
+            policyholder_name=PRESET['client_name'], policyholder_inn=PRESET['inn'],
+        )
+    if request.property_kind_version:
+        data['property_kind_version'] = request.property_kind_version
     # Уточнение старого акцепта подтверждает суммы из открытой формы выбора.
     material = data if variant else [data, options]
     data['revision'] = digest(json.dumps(material, ensure_ascii=False, sort_keys=True, separators=(',', ':')))
+    if contract == 2:
+        data.update(schema_version=2, property_kind=request.property_kind,
+                    property_kind_version=request.property_kind_version)
+    else:
+        data.pop('property_kind_version', None)
     return data, options
 
 
@@ -127,7 +143,8 @@ def _link_state(summary, data, base, *, allow_start=False):
         {'number': row['policy_number'], 'url': f"{base}/policies/{int(row['policy_id'])}/",
          'position': int(row['position'])} for row in links
     ]
-    if not result and not can_start(summary):
+    contract = 2 if data.get('property_kind_contract') == 2 else 1
+    if not result and not can_start(summary, contract=contract):
         return None
     open_url = result[0]['url'] if result else None
     open_label = 'Открыть полис'
@@ -152,8 +169,8 @@ def _link_state(summary, data, base, *, allow_start=False):
         'links': result, 'total': total, 'mode': mode, 'covered': covered, 'portal_host': urlsplit(base).netloc,
         'remaining': remaining, 'remaining_noun': plural_form(remaining, 'объект', 'объекта', 'объектов'),
         'action_label': action_label,
-        'open_url': open_url, 'open_label': open_label,
-        'can_continue': allow_start and can_start(summary) and (
+        'open_url': open_url, 'open_label': open_label, 'contract': contract,
+        'can_continue': allow_start and can_start(summary, contract=contract) and (
             not result or mode == 'separate' and remaining > 0
         ),
     }
@@ -164,7 +181,7 @@ def _registry_status(base, summary_id):
         raise ValueError('Не задан ключ служебного обмена')
     response = requests.get(
         f'{base}/internal/flow/v1/summaries/{summary_id}/links/',
-        headers={'Authorization': f'Bearer {settings.FLOW_SERVICE_TOKEN}'},
+        headers={'Authorization': f'Bearer {settings.FLOW_SERVICE_TOKEN}', 'X-Flow-Property-Contract': '2'},
         timeout=(1.5, 3), allow_redirects=False,
     )
     if response.status_code != 200:

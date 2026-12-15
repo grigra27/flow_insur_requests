@@ -50,7 +50,13 @@ class AuthenticationMiddleware:
         Проверяет, является ли URL публичным (не требующим аутентификации)
         """
         # Только служебные представления со своей обязательной Bearer-аутентификацией.
-        if path in ('/internal/flow/v1/exchange/', '/internal/flow/v1/summaries/search/') or re.fullmatch(r'/internal/flow/v1/summaries/[0-9]+/', path):
+        service_paths = (
+            r'/internal/flow/v1/(?:exchange|summaries/search)/',
+            r'/internal/flow/v1/summaries/[0-9]+/',
+            r'/internal/flow/v1/summaries/[0-9]+/link-operations/[0-9a-f-]{36}/reserve/',
+            r'/internal/flow/v1/link-operations/[0-9a-f-]{36}/finish/',
+        )
+        if any(re.fullmatch(pattern, path) for pattern in service_paths):
             return True
         for public_url in self.public_urls:
             if path.startswith(public_url):

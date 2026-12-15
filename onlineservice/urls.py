@@ -45,6 +45,8 @@ def domain_aware_redirect(request):
 
 
 urlpatterns = [
+    path('internal/flow/v1/summaries/<int:summary_id>/link-operations/<uuid:operation>/reserve/', policy_views.reserve_link),
+    path('internal/flow/v1/link-operations/<uuid:operation>/finish/', policy_views.finish_link),
     path('internal/flow/v1/exchange/', policy_views.exchange, name='flow_exchange'),
     path('internal/flow/v1/summaries/search/', policy_views.search, name='flow_summary_search'),
     path('internal/flow/v1/summaries/<int:summary_id>/', policy_views.current, name='flow_current'),
