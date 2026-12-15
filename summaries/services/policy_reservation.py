@@ -11,12 +11,17 @@ from .policy_handoff import (
 )
 
 
-@transaction.atomic
-def reserve(summary_id, operation, revision, kind, version):
+def lock_request_and_summary(summary_id):
     request_id = InsuranceSummary.objects.values_list('request_id', flat=True).get(pk=summary_id)
     source = InsuranceRequest.objects.select_for_update().get(pk=request_id)
     summary = InsuranceSummary.objects.select_for_update().get(pk=summary_id, request_id=request_id)
     summary.request = source
+    return summary
+
+
+@transaction.atomic
+def reserve(summary_id, operation, revision, kind, version):
+    summary = lock_request_and_summary(summary_id)
     snapshot, _ = snapshot_and_options(summary, contract=2)
     expected = (snapshot['revision'], snapshot['property_kind'], snapshot['property_kind_version'])
     if (revision, kind, version) != expected:

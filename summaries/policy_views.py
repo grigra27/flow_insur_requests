@@ -182,7 +182,10 @@ def _current(summary, contract):
 @employee_handoff
 def choose_variant(request, summary_id):
     with transaction.atomic():
-        summary = get_object_or_404(InsuranceSummary.objects.select_for_update().select_related('request'), pk=summary_id)
+        try:
+            summary = policy_reservation.lock_request_and_summary(summary_id)
+        except InsuranceSummary.DoesNotExist:
+            raise Http404 from None
         try:
             snapshot, options = snapshot_and_options(summary, contract=_registry_contract(summary))
         except InactiveAcceptance as exc:
