@@ -1,5 +1,6 @@
 from types import SimpleNamespace
 
+from django.conf import settings
 from django.db.models import Count, OuterRef, Q, Subquery
 from insurance_requests.models import InsuranceRequest
 from summaries.models import (
@@ -65,7 +66,9 @@ def day(v):
 
 
 def required_years(request_id, fixture):
-    # Synthetic source assertions only. Never derive a horizon from lease dates.
+    # Historical fixture assertions have no authority over a Lite observation.
+    if settings.AGENT_READ_MODE == "lite":
+        return None
     return fixture["years"].get(str(request_id))
 
 
@@ -168,7 +171,20 @@ def summary(alias, op, qs, args, after, fixture):
             output_field=CharField(),
         )
     )
-    s = first(scoped, *[k for k in SUMMARY_FIELDS if k != "selected_company"], "selected_code")
+    lite_link_context = (
+        settings.AGENT_READ_MODE == "lite" and op == "read_summary_link_context"
+    )
+    kind_fields = (
+        ("request__is_pledged_property", "request__is_seized_property")
+        if lite_link_context
+        else ()
+    )
+    s = first(
+        scoped,
+        *[k for k in SUMMARY_FIELDS if k != "selected_company"],
+        "selected_code",
+        *kind_fields,
+    )
     selected = next((k for k, v in codes.items() if v == s["selected_code"]), None)
     all_offers = InsuranceOffer.objects.using(alias).filter(summary__in=scoped, is_valid=True)
     offers = all_offers.filter(company_name__in=codes, insurance_year__range=(1, 10))
@@ -182,16 +198,26 @@ def summary(alias, op, qs, args, after, fixture):
             {key: wire_value(value) for key, value in s.items()},
             observed_offers,
         ])
+        assembly_verified = (
+            not lite_link_context and fixture["assembly_handoff_verified"]
+        )
+        registration = (
+            {"ordinary_registration": not any(s[field] for field in kind_fields)}
+            if lite_link_context
+            else {}
+        )
         return reply(
             dict(
+                **registration,
                 total=s["request__source_object_count"],
                 sent=s["request__status"] == "emails_sent" or s["status"] == "sent",
                 assembly=_equipment_assembly_needed(
                     SimpleNamespace(
-                        created_at=s["request__created_at"], insurance_type=s["request__insurance_type"]
+                        created_at=s["request__created_at"],
+                        insurance_type=s["request__insurance_type"],
                     )
                 )
-                if fixture["assembly_handoff_verified"]
+                if assembly_verified
                 else None,
                 variant_risk=responses.filter(osvr_status="variant_2").exists()
                 or offers.order_by()
@@ -205,7 +231,7 @@ def summary(alias, op, qs, args, after, fixture):
                 handoff_revision=None,
                 observation_revision=observation,
             ),
-            warnings=warnings + ([] if fixture["assembly_handoff_verified"] else ["CONTRACT_UNVERIFIED"]),
+            warnings=warnings + ([] if assembly_verified else ["CONTRACT_UNVERIFIED"]),
         )
     statuses = SummaryCompanyStatus.objects.using(alias).filter(summary__in=scoped)
     records = list(
