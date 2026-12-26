@@ -130,8 +130,7 @@ class AttachmentEmailTests(SimpleTestCase):
         self.assertNotIn('Монтаж/демонтаж спецтехники', body)
 
 
-@override_settings(RESPONSE_TEMPLATE_V2_FOR_ALL=True)
-class AttachmentWorkflowTests(TestCase):
+class RequestWorkflowMixin:
     @classmethod
     def setUpTestData(cls):
         cls.user = User.objects.create_user('attachment-demo')
@@ -171,6 +170,9 @@ class AttachmentWorkflowTests(TestCase):
         }
         return self.client.post(self.url('edit_request', source), {**payload, **changes})
 
+
+@override_settings(RESPONSE_TEMPLATE_V2_FOR_ALL=True)
+class AttachmentWorkflowTests(RequestWorkflowMixin, TestCase):
     def test_upload_default_and_single_preview_persist_selection_after_type_error(self):
         self.assertNotContains(self.client.get(self.url('upload_excel')), 'name="is_attachment_equipment" checked')
         preview = self.upload()

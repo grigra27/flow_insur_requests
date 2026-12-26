@@ -210,6 +210,14 @@
 </table>
 {% endif %}
 
+{% if insurer_notes %}
+<div style="height: 5pt;"></div>
+<div class="sec" style="-pdf-keep-with-next: true;">ПРИМЕЧАНИЕ К ЗАЯВКЕ</div>
+{% for label, note in insurer_notes %}
+<div style="background-color: #eef5f3; padding: 4pt 7pt;">{% if label %}<b>{{ label }}.</b> {% endif %}{{ note|linebreaksbr }}</div>
+{% endfor %}
+{% endif %}
+
 <div id="pageFooter">
     <table>
         <tr>

@@ -321,6 +321,7 @@ def build_application_context(insurance_request) -> dict:
         'terms_rows': _terms_rows(r),
         'tile_rows': tile_rows,
         'long_rows': long_rows,
+        'insurer_notes': [('', r.insurer_note.strip())] if _text(r.insurer_note) else [],
         'author': author,
         'generated_at': generated_at,
     }
@@ -398,6 +399,13 @@ def build_batch_application_context(insurance_request) -> dict:
             for tile in line:
                 if tile and tile['label'] == 'КАСКО кат. C/E':
                     tile.update(value='Да', state='on')
+
+    # Нумерация соответствует строкам таблицы, даже если часть позиций пропущена.
+    notes = [member.insurer_note.strip() for member in members]
+    if len(set(notes)) > 1:
+        context['insurer_notes'] = [
+            (f'Объект № {i}', note) for i, note in enumerate(notes, start=1) if note
+        ]
 
     context.update({
         'object_title': f'Партия: {len(members)} поз. · {units} ед.',

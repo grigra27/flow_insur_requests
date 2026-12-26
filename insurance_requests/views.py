@@ -303,6 +303,7 @@ def _build_common_request_kwargs(request_fields, additional_data, user):
         'insurance_territory': request_fields['insurance_territory'],
         'response_deadline': request_fields['response_deadline'],
         'notes': request_fields['notes'],
+        'insurer_note': request_fields.get('insurer_note', ''),
         # Stage 2.2 — customer details
         'legal_address': request_fields.get('legal_address'),
         'postal_address': request_fields.get('postal_address'),
@@ -1167,7 +1168,7 @@ def _insurer_kit(user, insurance_request, batch_siblings):
 
     return _kit_layout({'is_batch': False, 'files': [
         {'kind': 'pdf', 'title': kit_filename(insurance_request, 'application'),
-         'subtitle': 'A4 · 1 страница',
+         'subtitle': 'A4' if insurance_request.insurer_note else 'A4 · 1 страница',
          'url': reverse('insurance_requests:export_request_application', args=[insurance_request.pk]) + '?kit=1'},
         {'kind': 'xlsx', 'title': kit_filename(insurance_request, 'response'),
          'subtitle': f'шаблон ответа · {blocks_label(insurance_request)}',
@@ -1566,6 +1567,8 @@ def _email_quote_terms(source):
     return {
         'is_attachment_equipment': source.is_attachment_equipment,
         'insured_party': source.insured_party or '',
+        # Пустое поле не меняет снимки, сделанные до миграции 0056.
+        **({'insurer_note': source.insurer_note} if source.insurer_note else {}),
     }
 
 
@@ -1666,7 +1669,7 @@ def generate_email(request, pk):
                 insurance_request.is_pledged_property or insurance_request.is_seized_property
                 or bool(email_state.get('email_pledge_terms') or email_state.get('email_seized_property'))
                 or insurance_request.is_attachment_equipment or insurance_request.insured_party == 'lessor'
-                or _email_quote_terms_changed(insurance_request)
+                or bool(insurance_request.insurer_note) or _email_quote_terms_changed(insurance_request)
             )
             revision = insurance_request.updated_at.isoformat()
             stale_confirmation = (

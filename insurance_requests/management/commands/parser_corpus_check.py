@@ -31,7 +31,7 @@ from insurance_requests.seized import is_seized_filename
 
 # Не сравниваем: служебное примечание (парсер пишет туда предупреждения), поля объекта
 # старого формата и срок ответа (выставляется по умолчанию, не распознаётся).
-EXCLUDED_FIELDS = {'notes', 'draft_id', 'skip', 'vehicle_info', 'asset_status', 'response_deadline'}
+EXCLUDED_FIELDS = {'notes', 'insurer_note', 'draft_id', 'skip', 'vehicle_info', 'asset_status', 'response_deadline'}
 
 
 class Command(BaseCommand):

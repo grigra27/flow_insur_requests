@@ -110,8 +110,12 @@
 
 <!-- Примечание -->
 <div class="card rf-card">
-    <div class="card-header"><h6 class="mb-0">Примечание</h6></div>
-    <div class="card-body notes-field">
-        {% include "insurance_requests/includes/_rf_field.html" with f=form.notes span=4 show_help=True %}
+    <div class="card-header"><h6 class="mb-0">Примечания</h6></div>
+    <div class="card-body rf-grid notes-field">
+        {% include "insurance_requests/includes/_rf_field.html" with f=form.insurer_note span=2 show_help=True email=True %}
+        {% include "insurance_requests/includes/_rf_field.html" with f=form.notes span=2 show_help=True %}
+        {% if object_formset.total_form_count > 1 %}
+        <div class="rf-help rf-span-4">Примечание для страховой компании сохранится у всех объектов. После создания его можно изменить отдельно в карточке каждого объекта.</div>
+        {% endif %}
     </div>
 </div>
