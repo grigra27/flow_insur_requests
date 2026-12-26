@@ -215,8 +215,12 @@ class InsuranceRequest(models.Model):
         help_text='Уверенность распознавания парсером V2 на момент создания (0..1)'
     )
     
-    # Примечание
-    notes = models.TextField(blank=True, verbose_name='Примечание')
+    notes = models.TextField(blank=True, verbose_name='Внутреннее примечание')
+    insurer_note = models.TextField(
+        blank=True, default='', db_default='', max_length=2000,
+        verbose_name='Примечание для страховой компании',
+        help_text='Войдёт в текст письма и PDF-заявку для страховщика.',
+    )
     
     # Дополнительные параметры КАСКО/спецтехника
     key_completeness = models.CharField(
@@ -1108,7 +1112,9 @@ class InsuranceRequest(models.Model):
             'rnpk_request_mode': self.rnpk_request_mode,
             'osvr_request_mode': self.osvr_request_mode,
             'created_at': self.created_at,
-            'notes': self.notes,
+            'insurer_note': self.insurer_note,
+            'item_no': self.item_no,
+            'item_count': self.item_count,
             'response_deadline': moscow_deadline.strftime('%H:%M %d.%m.%Y') if moscow_deadline else None,
             # Дополнительные параметры КАСКО/спецтехника
             'key_completeness': self.key_completeness or 'не указано',

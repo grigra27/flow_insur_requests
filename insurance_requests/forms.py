@@ -361,8 +361,12 @@ class ParserV2PreviewForm(PropertyKindFieldsMixin, forms.Form):
         required=False,
         widget=forms.DateTimeInput(attrs={'class': 'form-control', 'type': 'datetime-local'})
     )
+    insurer_note = InsuranceRequest._meta.get_field('insurer_note').formfield(
+        widget=forms.Textarea(attrs={'class': 'form-control', 'rows': 4, 'maxlength': 2000}),
+    )
     notes = forms.CharField(
-        label='Примечание',
+        label='Внутреннее примечание',
+        help_text='Только для сотрудников. Не входит в письмо и PDF-заявку.',
         required=False,
         widget=forms.Textarea(attrs={'class': 'form-control', 'rows': 4})
     )
@@ -511,6 +515,7 @@ class ParserV2PreviewForm(PropertyKindFieldsMixin, forms.Form):
             'telematics_complex': cleaned.get('telematics_complex') or '',
             'anti_theft_systems': cleaned.get('anti_theft_systems') or '',
             'insurance_territory': cleaned.get('insurance_territory') or '',
+            'insurer_note': cleaned.get('insurer_note') or '',
             'notes': cleaned.get('notes') or '',
             'response_deadline': self._parse_response_deadline(cleaned.get('response_deadline')),
             # Stage 2.2 — customer details
@@ -752,7 +757,7 @@ class InsuranceRequestForm(PropertyKindFieldsMixin, forms.ModelForm):
             'franchise_amounts', 'franchise_unit',
             'has_installment', 'has_autostart', 'has_casco_ce', 'has_transportation',
             'transportation_departure', 'transportation_destination', 'transportation_days',
-            'has_construction_work', 'manufacturing_year', 'response_deadline', 'notes',
+            'has_construction_work', 'manufacturing_year', 'response_deadline', 'insurer_note', 'notes',
             'rnpk_request_mode', 'osvr_request_mode',
             # Структурированные поля объекта Parser V2
             'brand', 'model', 'condition', 'equipment_type', 'power_or_capacity',
@@ -840,10 +845,11 @@ class InsuranceRequestForm(PropertyKindFieldsMixin, forms.ModelForm):
                 'min': '1',
                 'step': '1'
             }),
+            'insurer_note': forms.Textarea(attrs={'class': 'form-control', 'rows': 4, 'maxlength': 2000}),
             'notes': forms.Textarea(attrs={
                 'class': 'form-control',
                 'rows': 4,
-                'placeholder': 'Введите дополнительные примечания к заявке...',
+                'placeholder': 'Комментарий для сотрудников',
                 'maxlength': '2000'
             }),
             'has_installment': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
@@ -965,7 +971,7 @@ class InsuranceRequestForm(PropertyKindFieldsMixin, forms.ModelForm):
         self.fields['insurance_period'].help_text = 'Выберите необходимый период страхования'
         
         # Добавляем help text для поля примечаний
-        self.fields['notes'].help_text = 'Дополнительные примечания и комментарии к заявке (необязательно)'
+        self.fields['notes'].help_text = 'Только для сотрудников. Не входит в письмо и PDF-заявку.'
         self.fields['notes'].required = False
         
         # Настройка полей для транспортировки и строительно-монтажных работ

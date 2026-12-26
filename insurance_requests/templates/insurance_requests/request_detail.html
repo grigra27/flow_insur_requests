@@ -320,9 +320,15 @@
                 </div>
                 {% endif %}
 
+                {% if request.insurer_note %}
+                <div class="rq-section">
+                    <div class="rq-section__title">Примечание для страховой компании</div>
+                    <div class="rq-note rq-note--external">{{ request.insurer_note|linebreaksbr }}</div>
+                </div>
+                {% endif %}
                 {% if request.notes %}
                 <div class="rq-section">
-                    <div class="rq-section__title">Примечание</div>
+                    <div class="rq-section__title">Внутреннее примечание</div>
                     <div class="rq-note">{{ request.notes|escape|linebreaksbr }}</div>
                 </div>
                 {% endif %}
@@ -721,7 +727,8 @@ a.rq-tile__name:hover { color: #166534; }
 .rq-route > .bi-truck { font-size: 1.2rem; color: var(--rq-muted-2); }
 .rq-route__arrow { color: var(--rq-muted-2); }
 .rq-route__days { margin-left: auto; }
-.rq-note { padding: 0.75rem 0.9rem; border-radius: 12px; background: #fdf8e8; color: #5c4a12; font-size: 0.9rem; line-height: 1.5; }
+.rq-note.rq-note--external { background: #eef7f4; color: #16544c; }
+.rq-note { overflow-wrap: anywhere; padding: 0.75rem 0.9rem; border-radius: 12px; background: #fdf8e8; color: #5c4a12; font-size: 0.9rem; line-height: 1.5; }
 
 /* Письмо: свёрнуто до нескольких строк, раскрывается кнопкой */
 .rq-letter { position: relative; max-height: 11rem; overflow: hidden; padding: 0.9rem 1rem; border-radius: 12px; background: var(--rq-soft); }

@@ -172,6 +172,19 @@ ${lease_term_text}
                 if paragraphs:
                     email_body = self._after_greeting(email_body, '\n\n'.join(paragraphs))
             
+            # Только после всех подстановок, чтобы сохранить текст сотрудника дословно.
+            note = (data.get('insurer_note') or '').strip()
+            if note:
+                label = 'Примечание к заявке'
+                if (data.get('item_count') or 0) > 1 and data.get('item_no'):
+                    label += f" (объект № {data['item_no']})"
+                block = f'{label}:\n{note}'
+                marker = 'Необходимый период страхования:'
+                if marker in email_body:
+                    email_body = email_body.replace(marker, block + '\n\n' + marker, 1)
+                else:
+                    email_body += '\n\n' + block
+
             logger.info("Email body generated successfully")
             return email_body
             

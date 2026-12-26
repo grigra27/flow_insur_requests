@@ -53,7 +53,7 @@ class InsuranceRequestAdmin(admin.ModelAdmin):
     # Поля только для чтения
     readonly_fields = [
         'created_at', 'updated_at', 'vehicle_info', 'asset_status',
-        'get_attachments_count', 'manual_edits_count', 'get_manual_edits'
+        'get_attachments_count', 'manual_edits_count', 'get_manual_edits', 'insurer_note'
     ]
     
     # Массовые операции для управления статусами и сроками ответа
@@ -111,9 +111,9 @@ class InsuranceRequestAdmin(admin.ModelAdmin):
             ),
             'classes': ('collapse',)
         }),
-        ('Примечание', {
+        ('Примечания', {
             'fields': (
-                'notes',
+                'insurer_note', 'notes',
             )
         }),
         ('Письмо', {

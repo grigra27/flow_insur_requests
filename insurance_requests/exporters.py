@@ -89,6 +89,7 @@ FIELD_SECTION_MAP = {
     'birth_date': 'customer',
     'email_subject': 'communication',
     'email_body': 'communication',
+    'insurer_note': 'communication',
     'notes': 'communication',
     'additional_data': 'technical',
 }
@@ -156,6 +157,7 @@ FIELD_ORDER = [
     'birth_date',
     'email_subject',
     'email_body',
+    'insurer_note',
     'notes',
 ]
 
