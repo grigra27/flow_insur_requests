@@ -48,6 +48,8 @@ services:
       # Outgoing insurer mail stays off on an unconfigured release.
       - FLOW_MAIL_ENABLED=${FLOW_MAIL_ENABLED:-false}
       - FLOW_MAIL_SEND_ENABLED=${FLOW_MAIL_SEND_ENABLED:-false}
+      - FLOW_MAIL_OWNER_ONLY=${FLOW_MAIL_OWNER_ONLY:-true}
+      - FLOW_MAIL_OWNER_ID=${FLOW_MAIL_OWNER_ID:-0}
       - FLOW_MAIL_API_URL=${FLOW_MAIL_API_URL:-}
       - FLOW_MAIL_RESOLVE_TOKEN=${FLOW_MAIL_RESOLVE_TOKEN:-}
       - FLOW_MAIL_UPLOAD_TOKEN=${FLOW_MAIL_UPLOAD_TOKEN:-}

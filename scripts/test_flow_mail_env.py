@@ -12,6 +12,12 @@ class MailDeploymentTests(unittest.TestCase):
         self.assertEqual(settings_for_release({})["FLOW_MAIL_ENABLED"], "false")
         self.assertEqual(settings_for_release(self.env)["FLOW_MAIL_SEND_ENABLED"], "false")
         self.env["FLOW_MAIL_SEND_ENABLED"] = "1"
+        for bad in ("", "0", "-1", "1.0", "1\nOTHER=1"):
+            with self.assertRaises(ValueError):
+                settings_for_release({**self.env, "FLOW_MAIL_OWNER_ID": bad})
+        self.env["FLOW_MAIL_OWNER_ID"] = "23"
+        self.assertEqual(settings_for_release(self.env)["FLOW_MAIL_OWNER_ONLY"], "true")
+        self.assertEqual(settings_for_release(self.env)["FLOW_MAIL_OWNER_ID"], "23")
         self.assertEqual(settings_for_release(self.env)["FLOW_MAIL_SEND_ENABLED"], "true")
         self.env["FLOW_MAIL_ENABLED"] = "false"
         with self.assertRaises(ValueError):

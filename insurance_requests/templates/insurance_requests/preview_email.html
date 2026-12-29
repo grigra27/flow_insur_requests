@@ -37,7 +37,7 @@
         <div class="rf-head__main">
             <a href="{% url 'insurance_requests:request_detail' request.pk %}" class="rf-back"><i class="bi bi-arrow-left"></i> Карточка заявки</a>
             <div class="rf-head__title-row">
-                <h1 class="rf-title">Редактирование письма</h1>
+                <h1 class="rf-title">{% if use_editor and email_update_required %}Актуализация письма{% else %}Редактирование письма{% endif %}</h1>
                 <span class="em-status em-status--{{ request.status }}">{{ request.get_status_display }}</span>
                 {% if request.item_count and request.item_count > 1 %}<span class="rf-chip rf-chip--batch"><i class="bi bi-collection"></i> Партия {{ request.item_no }}/{{ request.item_count }}</span>{% endif %}
             </div>
@@ -46,11 +46,24 @@
     </div>
 
     <div class="row">
+        {% if show_current_letter %}
+        <div class="col-12">
+            <div class="alert alert-warning" role="alert">
+                <b>Письмо в заявке изменилось.</b> Ваши правки остались в форме. Сверьте обе версии перед повторным сохранением.
+                <details class="mt-2" open>
+                    <summary>Сейчас в заявке</summary>
+                    <b>{{ request.email_subject }}</b>
+                    <pre class="mb-0 text-wrap">{{ request.email_body }}</pre>
+                </details>
+            </div>
+        </div>
+        {% endif %}
         {% if email_update_required %}
         <div class="col-12">
             <div class="alert alert-warning">
-                <b>Изменились условия запроса страховщикам.</b> Проверьте текст письма и скачайте актуальные документы.
-                После ручной актуализации текста сохраните изменения.
+                <b>Изменились условия запроса страховщикам.</b>
+                {% if use_editor %}Обновите текст письма и сохраните его, чтобы перейти к выбору страховщиков.{% else %}Проверьте текст письма и скачайте актуальные документы.
+                После ручной актуализации текста сохраните изменения.{% endif %}
                 <a href="{% url 'insurance_requests:generate_email' request.pk %}" class="alert-link">Пересоздать стандартное письмо</a>
                 (ручные правки будут заменены после подтверждения).
                 {% if request.status == 'emails_sent' %}<div class="mt-2">По заявке ранее были отправлены запросы страховщикам. Направьте актуализированное письмо и документы.</div>{% endif %}
@@ -126,7 +139,7 @@
             <div class="rf-actionbar__info">Изменения сохранятся в заявке {{ request.get_display_name }}</div>
             <div class="rf-actionbar__buttons">
                 <a href="{% url 'insurance_requests:request_detail' request.pk %}" class="btn btn-outline-secondary"><i class="bi bi-x-circle"></i> Отмена</a>
-                <button type="submit" class="btn btn-primary"><i class="bi bi-check-circle"></i> Сохранить</button>
+                <button type="submit" class="btn btn-primary"><i class="bi bi-check-circle"></i> {% if use_editor %}Сохранить и продолжить{% else %}Сохранить{% endif %}</button>
             </div>
         </div>
     </div>

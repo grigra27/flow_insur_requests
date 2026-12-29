@@ -1,0 +1,179 @@
+(() => {
+ const form=document.getElementById('mail-editor');
+ const choices=Array.from(form.querySelectorAll('input[name="company"]:enabled'));
+ const search=form.querySelector('#mail-search');
+ const companies=Array.from(form.querySelectorAll('.company'));
+ const clear=form.querySelector('#clear');
+ const select=form.querySelector('#select-ready');
+ const filter=()=>{
+   const query=search?.value.trim().toLowerCase()||'';
+   let matches=0;
+   companies.forEach(section=>{
+     const match=section.querySelector('.company-name').textContent.toLowerCase().includes(query);
+     if(match)matches++;
+     // A selected address must stay visible and editable during filtering.
+     section.hidden=!match&&!section.classList.contains('chosen');
+   });
+   document.getElementById('no-matches').hidden=!query||matches>0;
+   select.disabled=!choices.some(el=>el.dataset.ready==='1'&&!el.checked&&!el.closest('section').hidden);
+   select.textContent=query?'Выбрать найденные с адресами':'Выбрать все доступные СК';
+ };
+ const update=()=>{
+   const count=choices.filter(el=>el.checked).length, letters=count*Number(form.dataset.letters);
+   choices.forEach(el=>{
+     const section=el.closest('section');
+     section.classList.toggle('chosen',el.checked);
+     section.querySelector('.mail-fields').hidden=!el.checked;
+     section.querySelectorAll('[data-required]').forEach(field=>{field.required=el.checked});
+   });
+   if(form.elements.reason)form.elements.explanation.required=form.elements.reason.value==='other';
+   document.getElementById('mail-count').textContent=count
+     ?'СК '+count+' · писем '+letters+(letters>100?' · максимум 100':'')
+     :'Выберите СК';
+   document.getElementById('chosen-total').textContent=count?'Выбрано '+count:'';
+   document.getElementById('prepare').disabled=letters===0||letters>100;
+   clear.disabled=count===0;
+   const hint=form.querySelector('.file-warning');
+   if(hint)hint.hidden=!fileInputs.some(el=>el.files.length);
+   filter();
+ };
+ search?.addEventListener('input',filter);
+ form.addEventListener('change',event=>{
+   const field=event.target;
+   if(field.type==='file'){
+     const block=field.closest('.extras');
+     const files=Array.from(field.files);
+     block.querySelector('summary span').textContent=files.length?' · '+files.length:'';
+     const list=block.querySelector('.file-list');
+     list.replaceChildren();
+     for(const file of files){
+       const title=document.createElement('div');
+       title.textContent=file.name;
+       list.append(title);
+     }
+     if(files.length){
+       const reset=document.createElement('button');
+       reset.type='button';reset.className='text-action';reset.textContent='Убрать файлы';
+       reset.onclick=()=>{field.value='';field.dispatchEvent(new Event('change',{bubbles:true}))};
+       list.append(reset);
+     }
+   }
+   update();
+ });
+ select.onclick=()=>{
+   choices.forEach(el=>{if(el.dataset.ready==='1'&&!el.closest('section').hidden)el.checked=true});
+   dirty=true;update();
+ };
+ clear.onclick=()=>{choices.forEach(el=>el.checked=false);dirty=true;update()};
+ // Enter in the search, subject or address must never save shared text.
+ form.addEventListener('keydown',event=>{
+   if(event.key==='Enter'&&event.target.matches('input')&&event.target.type!=='file'&&!event.isComposing)event.preventDefault();
+ });
+ let dirty=false, leaving=false;
+ const progress=document.getElementById('mail-progress'), step=document.getElementById('mail-step');
+ const meter=document.getElementById('mail-meter'), warning=document.getElementById('mail-upload-error');
+ const split=form.querySelector('.split'), prepare=document.getElementById('prepare');
+ const saves=form.querySelectorAll('button[name=save]'), uploaded=new WeakMap();
+ const fileInputs=Array.from(form.querySelectorAll('input[type=file]'));
+ const restore=()=>{
+   leaving=false;
+   split.inert=false;
+   saves.forEach(el=>el.disabled=false);
+   progress.hidden=true;
+   form.querySelectorAll('[data-mail-disabled]').forEach(el=>{el.disabled=false;delete el.dataset.mailDisabled});
+   form.querySelectorAll('input[name=staged]').forEach(el=>el.remove());
+   update();
+ };
+ const disable=el=>{if(!el.disabled){el.dataset.mailDisabled='1';el.disabled=true}};
+ function upload(entry, index, count){
+   const {file,key}=entry;
+   if(uploaded.has(file))return Promise.resolve(uploaded.get(file));
+   const data=new FormData();
+   data.append('csrfmiddlewaretoken',form.elements.csrfmiddlewaretoken.value);
+   data.append('context',form.elements.upload_context.value);
+   data.append('variant',key);
+   data.append('stamp',form.elements['stamp_'+key].value);
+   data.append('file',file);
+   return new Promise((resolve,reject)=>{
+     const xhr=new XMLHttpRequest();
+     const error='Загрузка прервалась. Проверьте соединение и повторите проверку.';
+     xhr.open('POST',form.dataset.upload);
+     xhr.responseType='json';
+     xhr.timeout=120000;
+     xhr.upload.onprogress=e=>{if(e.lengthComputable)meter.value=index+0.9*e.loaded/e.total};
+     xhr.onerror=xhr.ontimeout=xhr.onabort=()=>reject(new Error(error));
+     xhr.onload=()=>{
+       if(xhr.status===200 && xhr.response?.upload_id){
+         uploaded.set(file,xhr.response.upload_id);
+         resolve(xhr.response.upload_id);
+       }else{
+         const fallback=xhr.status===403?'Проверьте свои права и обновите страницу.':
+            xhr.status===413?'Файл превышает допустимый размер.':'Проверьте подключение и доступ к заявке.';
+         reject(new Error(xhr.response?.error||fallback));
+       }
+     };
+     step.textContent='Файл '+(index+1)+' из '+count+' · '+file.name;
+     xhr.send(data);
+   });
+ }
+ form.addEventListener('input',event=>{if(event.target!==search)dirty=true});
+ form.addEventListener('submit',async event=>{
+   if(leaving||!event.submitter){event.preventDefault();return}
+   warning.hidden=true;
+   leaving=true;
+   if(event.submitter.name==='save'){
+     if(fileInputs.some(el=>el.files.length)&&!window.confirm('После сохранения дополнительные файлы нужно будет приложить заново. Сохранить текст?')){
+       leaving=false;
+       event.preventDefault();
+       return;
+     }
+     fileInputs.forEach(disable);
+     return;
+   }
+   event.preventDefault();
+   split.inert=true;
+   prepare.disabled=true;
+   saves.forEach(el=>el.disabled=true);
+   progress.hidden=false;
+   try{
+     const queue=[],staged={};
+     choices.filter(el=>!el.checked).forEach(el=>{
+       el.closest('section').querySelectorAll('.mail-fields input,.mail-fields textarea').forEach(disable);
+     });
+     for(const input of fileInputs){
+       if(input.disabled)continue;
+       const files=Array.from(input.files),key=input.name.slice(6);
+       if(files.length>5)throw new Error('К одному письму можно добавить до пяти файлов.');
+       if(files.reduce((n,f)=>n+f.size,0)>15*1024*1024)throw new Error('Вложения одного письма превышают 15 МиБ.');
+       for(const file of files)queue.push({file,key});
+       disable(input);
+     }
+     if(queue.length){
+       meter.max=queue.length;
+       meter.value=0;
+       for(let n=0;n<queue.length;n++){
+         const entry=queue[n];
+         const id=await upload(entry,n,queue.length);
+         (staged[entry.key] ||= []).push(id);
+         meter.value=n+1;
+       }
+       const receipts=document.createElement('input');
+       receipts.type='hidden';receipts.name='staged';receipts.value=JSON.stringify(staged);
+       form.append(receipts);
+     }
+     step.textContent='Проверяем адреса и готовим письма для просмотра. Отправка ещё не началась.';
+     meter.removeAttribute('value');
+     HTMLFormElement.prototype.submit.call(form);
+   }catch(error){
+     restore();
+     warning.textContent=error.message;
+     warning.hidden=false;
+     warning.focus();
+   }
+ });
+ window.addEventListener('pageshow',restore);
+ window.addEventListener('beforeunload',event=>{
+   if(dirty&&!leaving){event.preventDefault();event.returnValue=''}
+ });
+ update();
+})();

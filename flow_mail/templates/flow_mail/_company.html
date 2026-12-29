@@ -1,0 +1,64 @@
+<section class="company{% if row.error %} blocked{% endif %}">
+  <label class="company-toggle">
+    <input type="checkbox" name="company" value="{{ row.company.pk }}" {% if not row.error %}aria-controls="company-{{ row.company.pk }}"{% endif %} {% if row.checked %}checked{% endif %} data-ready="{{ row.available|yesno:'1,0' }}" {% if row.error %}disabled{% endif %}>
+    <span>
+      <span class="company-name">{{ row.company }}</span>
+      {% if row.error %}<span class="brief">{{ row.error }}</span>
+      {% elif not manual_recipient %}
+        <span class="brief">{% if row.available %}{{ row.variants.0.to }}{% if row.variants.0.cc %} · копия {{ row.variants.0.cc }}{% endif %}{% else %}Укажите контакт или разовый адрес{% endif %}</span>
+      {% endif %}
+    </span>
+  </label>
+{% for past in row.past_letters %}<details><summary>Предыдущее письмо · {{ past.changed_at|date:'d.m.Y H:i' }} МСК</summary>
+<div>{% if not manual_recipient %}{{ past.content.to|join:', ' }} · {% endif %}{{ past.content.subject }}</div><pre>{{ past.content.body }}</pre></details>{% endfor %}
+{% if row.changes %}<div class="alert alert-warning">{% for position,labels in row.changes %}
+<div>Объект № {{ position }}. Изменились поля «{{ labels }}»</div>{% endfor %}</div>{% endif %}
+{% if row.reminders %}<details><summary>Прежние напоминания ({{ row.reminders|length }}) · {{ row.reminders.0.0|date:'d.m.Y H:i' }} МСК</summary>
+{% for stamp,state in row.reminders %}<div>{{ stamp|date:'d.m.Y H:i' }} МСК · {{ state }}</div>{% endfor %}
+<a href="{% url 'flow_mail:history' origin.pk %}">Перейти к истории заявки</a></details>{% endif %}
+  {% if not row.error %}
+    <div id="company-{{ row.company.pk }}" class="mail-fields">
+      {% for v in row.variants %}
+        <div class="variant">
+          <input type="hidden" name="stamp_{{ v.key }}" value="{{ v.stamp }}">
+          {% if mode == 'batch_separate' %}<h3>Объект № {{ v.text.sources.0.item_no }}</h3>{% endif %}
+          {% if previous %}<div class="muted">Отклонённые адресаты</div>
+          {% else %}
+            {% if manual_recipient %}<div class="muted">Несколько адресов разделяйте запятыми.</div>
+            {% elif v.route.state == 'ready' %}<div class="muted">Адреса из правила запроса предложения</div>
+            {% else %}<div class="muted">Правила нет. Выберите контакт или укажите разовый адрес с основанием.</div>{% endif %}
+            {% if v.route.contacts and not manual_recipient %}
+              <datalist id="contacts-{{ v.key }}">{% for contact in v.route.contacts %}<option value="{{ contact }}"></option>{% endfor %}</datalist>
+            {% endif %}
+          {% endif %}
+          <label>Кому
+            <input class="form-control" name="to_{{ v.key }}" value="{{ v.to }}" inputmode="email" autocomplete="off" autocapitalize="off" spellcheck="false" {% if previous %}readonly{% elif not manual_recipient %}list="contacts-{{ v.key }}"{% endif %} data-required>
+          </label>
+          <label>Копия <span class="muted">необязательно</span>
+            <input class="form-control" name="cc_{{ v.key }}" value="{{ v.cc }}" inputmode="email" autocomplete="off" autocapitalize="off" spellcheck="false" {% if previous %}readonly{% elif not manual_recipient %}list="contacts-{{ v.key }}"{% endif %}>
+          </label>
+          {% if not previous %}
+          <label>{% if manual_recipient %}Основание <span class="muted">обязательно</span>{% else %}Основание <span class="muted">при изменении адресов</span>{% endif %}
+            <input name="override_{{ v.key }}" maxlength="2000" value="{{ v.override }}" class="form-control" {% if manual_recipient %}data-required{% endif %}>
+          </label>
+          <details {% if v.body or v.subject %}open{% endif %}>
+            <summary><i class="bi bi-pencil" aria-hidden="true"></i> Своя тема и текст для этой СК</summary>
+            <div class="muted">Если оставить поле пустым, используем общий вариант.</div>
+            <label>Своя тема<input class="form-control" name="subject_{{ v.key }}" value="{{ v.subject }}" maxlength="255"></label>
+            <label>Свой текст<textarea class="form-control" rows="5" name="body_{{ v.key }}" maxlength="50000">{{ v.body }}</textarea></label>
+          </details>
+          <details class="extras">
+            <summary><i class="bi bi-paperclip" aria-hidden="true"></i> Дополнительные файлы <span></span></summary>
+            <div class="muted">Только для этой СК. До 5 файлов в форматах PDF, XLS, XLSX, DOC, DOCX, JPG и PNG. До 15 МиБ вместе с основными документами.</div>
+            <label class="mt-2">
+              <span class="visually-hidden">Файлы для {{ row.company }}</span>
+              <input class="form-control" name="extra_{{ v.key }}" type="file" accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png" multiple>
+            </label>
+            <div class="file-list"></div>
+          </details>
+          {% endif %}
+        </div>
+      {% endfor %}
+    </div>
+  {% endif %}
+</section>

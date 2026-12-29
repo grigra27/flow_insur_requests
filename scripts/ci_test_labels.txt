@@ -53,3 +53,4 @@ scripts.test_timeweb_release_images
 scripts.test_flow_mail_env
 
 flow_mail
+insurance_requests.test_mail_entry

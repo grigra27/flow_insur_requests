@@ -8,6 +8,7 @@ from flow_mail.views import card as mail_card
 from django.contrib import messages
 from django.contrib.auth import login, logout
 from django.http import JsonResponse, HttpResponse
+from django.urls import reverse
 from django.views.decorators.http import require_http_methods
 from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator, EmptyPage, PageNotAnInteger
@@ -1124,13 +1125,23 @@ def request_detail(request, pk):
         batch_next = next((s for s in batch_siblings if (s.item_no or 0) > current_no), None)
         batch_total = _batch_total_display([insurance_request] + batch_siblings)
 
+    card = mail_card(request.user, insurance_request)
+    kit = _insurer_kit(
+        request.user, insurance_request,
+        batch_siblings if compatible_batch_property_terms(insurance_request, batch_siblings) else [],
+    )
+    editor_url = _editor_url(insurance_request) if card.get('enabled') and kit else ''
+    stale_siblings = [
+        obj for obj in batch_siblings
+        if editor_url and obj.additional_data.get('email_update_required')
+        and mail_policy.object_allowed(request.user, obj)
+    ]
     return render(request, 'insurance_requests/request_detail.html', {
         'request': insurance_request,
-        'mail_card': mail_card(request.user, insurance_request),
-        'insurer_kit': _insurer_kit(
-            request.user, insurance_request,
-            batch_siblings if compatible_batch_property_terms(insurance_request, batch_siblings) else [],
-        ),
+        'mail_card': card,
+        'insurer_kit': kit,
+        'editor_url': editor_url,
+        'stale_siblings': stale_siblings,
         'status_form': status_form,
         'batch_siblings': batch_siblings,
         'batch_prev': batch_prev,
@@ -1147,7 +1158,6 @@ def _insurer_kit(user, insurance_request, batch_siblings):
     """Комплект для страховщика (шаблон ответа V2, docs/improvement_plans/insurer_response_v2.md):
     заявка PDF + шаблон ответа; для партии — PDF на всю партию + шаблон на каждый объект.
     Виден, когда шаблон V2 открыт пользователю (v2_visible); иначе — прежняя красная кнопка PDF в шапке."""
-    from django.urls import reverse
     from summaries.response_sections import required_sections
     from summaries.services.insurer_response import v2_visible
 
@@ -1663,7 +1673,47 @@ def _generate_email_content(insurance_request, user):
     )
 
 
+def _editor_url(source):
+    # Карточка показывает текст конкретного объекта, в том числе в партии.
+    # Общая редакция формируется отдельно и не заменяет этот текст.
+    path = reverse('flow_mail:editor', args=[source.pk])
+    return path + '?mode=single' if (source.item_count or 0) > 1 else path
+
+
+def _use_mail_editor(user, source):
+    from summaries.services.insurer_response import v2_visible
+    if not settings.FLOW_MAIL_ENABLED or not v2_visible(user):
+        return False
+    mail_policy.authorize(user, [source], writing=True)
+    return True
+
+
+def _prepare_letter(source, user):
+    """Called under the request lock. Never replace a saved field on a status change."""
+    fields = []
+    if not source.email_subject or not source.email_body:
+        subject, body = _generate_email_content(source, user)
+        if not (source.email_subject or subject.strip()) or not (source.email_body or body.strip()):
+            raise ValueError('Incomplete generated letter')
+        if not source.email_subject and len(subject) > InsuranceRequest._meta.get_field('email_subject').max_length:
+            raise ValueError('Generated subject too long')
+        if not source.email_subject:
+            source.email_subject = subject
+            fields.append('email_subject')
+        if not source.email_body:
+            source.email_body = body
+            fields.append('email_body')
+        _mark_email_current(source)
+        fields.append('additional_data')
+    if source.status == 'uploaded':
+        source.status = 'email_generated'
+        fields.append('status')
+    if fields:
+        source.save(update_fields=[*fields, 'updated_at'])
+
+
 @user_required
+@require_http_methods(['GET', 'POST'])
 @transaction.atomic
 def generate_email(request, pk):
     """Генерация письма для заявки"""
@@ -1672,6 +1722,19 @@ def generate_email(request, pk):
     blocked = _seized_output_redirect(request, insurance_request)
     if blocked:
         return blocked
+
+    use_editor = _use_mail_editor(request.user, insurance_request)
+    if use_editor and not (insurance_request.email_subject or insurance_request.email_body):
+        # Old bookmarks may still issue GET. Only an explicit POST writes a letter.
+        if request.method == 'POST':
+            try:
+                _prepare_letter(insurance_request, request.user)
+            except Exception:
+                transaction.set_rollback(True)
+                logger.error('Failed to prepare the first letter for request %s', pk)
+                messages.error(request, 'Не удалось создать письмо. Проверьте данные заявки.')
+                return redirect('insurance_requests:request_detail', pk=pk)
+        return redirect(_editor_url(insurance_request))
 
     try:
         email_subject, email_body = _generate_email_content(insurance_request, request.user)
@@ -1696,13 +1759,16 @@ def generate_email(request, pk):
                     'stale_confirmation': stale_confirmation,
                     'draft_subject': email_subject,
                     'draft_body': email_body,
+                    'use_editor': use_editor,
                 }, status=409 if stale_confirmation else 200)
         insurance_request.email_subject = email_subject
         insurance_request.email_body = email_body
         _mark_email_current(insurance_request)
         if insurance_request.status == 'uploaded':
             insurance_request.status = 'email_generated'
-        insurance_request.save()
+        insurance_request.save(update_fields=['email_subject', 'email_body', 'status', 'additional_data', 'updated_at'])
+        if use_editor:
+            return redirect(_editor_url(insurance_request))
         
         # Получаем информацию о формате из additional_data для логирования
         format_info = ""
@@ -1721,6 +1787,11 @@ def generate_email(request, pk):
         logger.info(f"Email generated successfully for request {pk}{format_info} by user {request.user.username} | {format_context}")
         
     except Exception as e:
+        if use_editor:
+            transaction.set_rollback(True)
+            logger.error('Failed to refresh the letter for request %s', pk)
+            messages.error(request, 'Не удалось обновить письмо. Сохранённый текст не изменился.')
+            return redirect('insurance_requests:request_detail', pk=pk)
         # Получаем информацию о формате для ошибки
         format_info = ""
         format_context = "Format: unknown, Type: unknown"
@@ -1741,6 +1812,7 @@ def generate_email(request, pk):
 
 
 @user_required
+@require_http_methods(['GET', 'POST'])
 @transaction.atomic
 def preview_email(request, pk):
     """Редактирование письма"""
@@ -1750,6 +1822,10 @@ def preview_email(request, pk):
     if blocked:
         return blocked
 
+    use_editor = _use_mail_editor(request.user, insurance_request)
+    if use_editor and request.method == 'GET' and not insurance_request.additional_data.get('email_update_required'):
+        return redirect(_editor_url(insurance_request))
+
     revision = insurance_request.updated_at.isoformat()
     revision_conflict = False
     if request.method == 'POST':
@@ -1758,27 +1834,36 @@ def preview_email(request, pk):
             submitted_revision = request.POST.get('confirmed_revision')
             revision_conflict = (
                 submitted_revision != revision
-                and (submitted_revision is not None or _email_quote_terms_changed(insurance_request))
+                and (use_editor or submitted_revision is not None or _email_quote_terms_changed(insurance_request))
             )
             if revision_conflict:
                 form.add_error(None, 'Заявка или письмо изменились. Проверьте текущие условия перед сохранением текста.')
         if not form.errors:
             # Обновляем данные письма
             subject, body = form.cleaned_data['email_subject'], form.cleaned_data['email_body']
+            if use_editor and insurance_request.additional_data.get('email_update_required') and (
+                body.replace('\r\n', '\n') == insurance_request.email_body.replace('\r\n', '\n').strip()
+            ):
+                form.add_error('email_body', 'Обновите текст с учётом новых условий или пересоздайте письмо.')
+        if not form.errors:
             changed = (subject, body) != (insurance_request.email_subject, insurance_request.email_body)
             if _email_quote_terms_changed(insurance_request) or insurance_request.additional_data.get('mail_changed_fields'):
                 changed = body != insurance_request.email_body
             insurance_request.email_subject, insurance_request.email_body = subject, body
             if changed or not insurance_request.additional_data.get('email_update_required'):
                 _mark_email_current(insurance_request)
-            insurance_request.save()
+            if use_editor and insurance_request.status == 'uploaded':
+                insurance_request.status = 'email_generated'
+            insurance_request.save(update_fields=['email_subject', 'email_body', 'status', 'additional_data', 'updated_at'])
+            if use_editor:
+                return redirect(_editor_url(insurance_request))
             
             # Сохраняем изменения и возвращаемся к заявке
             messages.success(request, 'Изменения в письме сохранены')
             return redirect('insurance_requests:request_detail', pk=pk)
     else:
         # Если письмо еще не сгенерировано, генерируем его
-        if not insurance_request.email_body and (
+        if not use_editor and not insurance_request.email_body and (
             not insurance_request.email_subject or not _email_quote_terms_changed(insurance_request)
         ):
             email_subject, email_body = _generate_email_content(insurance_request, request.user)
@@ -1795,6 +1880,8 @@ def preview_email(request, pk):
     
     return render(request, 'insurance_requests/preview_email.html', {
         'form': form,
+        'use_editor': use_editor,
+        'show_current_letter': use_editor and revision_conflict,
         'request': insurance_request,
         'email_update_required': bool((insurance_request.additional_data or {}).get('email_update_required')),
         'confirmed_revision': revision,
@@ -1854,7 +1941,15 @@ def send_email(request, pk):
         return JsonResponse({'success': False, 'error': str(e)})
 
 
-
+def _status_response(request, source, data, *, status=200):
+    """The native form also works with JavaScript turned off."""
+    if request.POST.get('from_card') and request.headers.get('X-Requested-With') != 'XMLHttpRequest':
+        if data.get('error'):
+            messages.error(request, data['error'])
+        if data.get('redirect_url'):
+            return redirect(data['redirect_url'])
+        return redirect('insurance_requests:request_detail', pk=source.pk)
+    return JsonResponse(data, status=status)
 
 
 @require_http_methods(["POST"])
@@ -1864,11 +1959,42 @@ def change_request_status(request, pk):
     """Изменение статуса заявки"""
     insurance_request = get_object_or_404(InsuranceRequest.objects.select_for_update(), pk=pk)
     new_status = request.POST.get('status')
+    expected_status = request.POST.get('current_status')
+    if expected_status and expected_status != insurance_request.status:
+        return _status_response(request, insurance_request, {
+            'success': False, 'error': 'Статус уже изменился. Обновите карточку.',
+        }, status=409)
     if new_status == 'emails_sent' and (error := _dispatch_error(insurance_request)):
-        return JsonResponse({'success': False, 'error': error}, status=409)
+        return _status_response(request, insurance_request, {'success': False, 'error': error}, status=409)
     
     if new_status in dict(InsuranceRequest.STATUS_CHOICES):
         old_status = insurance_request.status
+        if (new_status == 'email_generated' and old_status == 'uploaded'
+                and _use_mail_editor(request.user, insurance_request)):
+            if seized_issues(insurance_request):
+                return _status_response(request, insurance_request, {
+                    'success': False, 'error': 'Проверьте параметры изъятого имущества перед подготовкой письма.',
+                }, status=409)
+            if insurance_request.additional_data.get('email_update_required'):
+                return _status_response(request, insurance_request, {
+                    'success': False, 'error': 'Изменились условия. Сначала проверьте сохранённое письмо.',
+                    'redirect_url': reverse('insurance_requests:preview_email', args=[pk]),
+                }, status=409)
+            try:
+                _prepare_letter(insurance_request, request.user)
+            except Exception:
+                transaction.set_rollback(True)
+                logger.error('Failed to prepare the first letter for request %s', pk)
+                return _status_response(request, insurance_request, {
+                    'success': False, 'error': 'Не удалось создать письмо. Проверьте данные заявки.',
+                }, status=409)
+            return _status_response(request, insurance_request, {
+                'success': True,
+                'message': 'Письмо готово к проверке.',
+                'new_status': insurance_request.status,
+                'new_status_display': insurance_request.get_status_display(),
+                'redirect_url': _editor_url(insurance_request),
+            })
         insurance_request.status = new_status
         update_fields = ['status', 'updated_at']
         if new_status == 'emails_sent':
@@ -1881,14 +2007,14 @@ def change_request_status(request, pk):
         
         logger.info(f"Request {pk} status changed from '{old_status}' to '{new_status}' by user {request.user.username}")
         
-        return JsonResponse({
+        return _status_response(request, insurance_request, {
             'success': True,
             'message': f'Статус заявки изменен на "{insurance_request.get_status_display()}"',
             'new_status': new_status,
             'new_status_display': insurance_request.get_status_display()
         })
     
-    return JsonResponse({
+    return _status_response(request, insurance_request, {
         'success': False,
         'error': 'Недопустимый статус'
     })

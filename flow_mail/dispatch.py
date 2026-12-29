@@ -14,7 +14,10 @@ from summaries.models import InsuranceCompany, InsuranceSummary, SummaryCompanyS
 from .client import MailError
 from .ledger import ACTIVE, SUCCESS, History, basis, observe, reminder_check, sync_summary
 from .models import Dispatch, Item, Letter
-from .policy import Invalid, changed_labels, check_members, client, digest, fetch, mapping, mappings, ready, snapshot, snapshots
+from .policy import (
+    Invalid, can_send, changed_labels, check_members, client, digest, fetch, mapping,
+    mappings, ready, revision, snapshot, snapshots,
+)
 
 
 def approval_id(group):
@@ -58,15 +61,33 @@ def validate_current(group, user):
                 raise Invalid('Появилась новая операция или изменился статус. Пересмотрите историю.')
 
 
-def confirm(group_id, user, approval, volume=None):
-    if not (settings.FLOW_MAIL_ENABLED and settings.FLOW_MAIL_SEND_ENABLED):
+def eligible(group, user):
+    return (group.actor_id == user.pk and can_send(user)
+            and (not settings.FLOW_MAIL_OWNER_ONLY or group.preview.get('owner_review') == user.pk))
+
+
+def invalid_recipients(letters):
+    return settings.FLOW_MAIL_OWNER_ONLY and any(
+        address.casefold().rstrip('.').endswith(('.invalid', '@invalid'))
+        for letter in letters for address in letter.content['to'] + letter.content['cc']
+    )
+
+
+def confirm(group_id, user, approval, volume=None, *, recipients=None):
+    if not can_send(user):
         raise PermissionDenied
     with transaction.atomic():
         group = Dispatch.objects.select_for_update().get(pk=group_id)
-        if group.actor_id != user.pk:
+        actor = User.objects.filter(pk=user.pk, is_active=True).first()
+        if not actor or not eligible(group, actor):
             raise PermissionDenied
         if approval != approval_id(group):
             raise Invalid('Просмотр не совпал с выбранной редакцией.')
+        if settings.FLOW_MAIL_OWNER_ONLY:
+            if recipients != approval:
+                raise Invalid('Проверьте и подтвердите адреса для реальной отправки.')
+            if invalid_recipients(group.letters.all()):
+                raise Invalid('Адрес .invalid подходит только для просмотра. Укажите рабочий адрес вручную.')
         totals = group.preview['totals']
         if totals['letters'] > 15 and volume != digest(totals):
             raise Invalid('Подтвердите количество писем, объектов, компаний и контрольных копий.')
@@ -75,7 +96,7 @@ def confirm(group_id, user, approval, volume=None):
             return group
         if group.state != 'draft' or timezone.now() >= group.expires_at:
             raise Invalid('Просмотр недоступен или истёк. Подготовьте новый.')
-        validate_current(group, user)
+        validate_current(group, actor)
         api = client(group.executor)
         group.confirmed_at = timezone.now()
         group.state = 'pending'
@@ -151,6 +172,36 @@ def cancel(group, user, operation_id=None):
 
 
 @transaction.atomic
+def operation_allowed(operation_id, actor_id):
+    """A read-only permission check just before the dedicated worker hands off to SMTP."""
+    if not settings.FLOW_MAIL_OWNER_ONLY or actor_id != settings.FLOW_MAIL_OWNER_ID:
+        return False
+    actor = User.objects.filter(pk=actor_id, is_active=True).first()
+    if not actor or not can_send(actor):
+        return False
+    letter = Letter.objects.select_related('dispatch').filter(
+        pk=operation_id, dispatch__confirmed_at__isnull=False, dispatch__actor_id=actor_id,
+        state__in=('pending', 'queued', 'sending'),
+    ).exclude(purpose='reminder').first()
+    if not letter or not eligible(letter.dispatch, actor):
+        return False
+    try:
+        sources = permissions(letter.dispatch, actor, writing=True)
+        for item in letter.items.all():
+            source = sources[item.request_id]
+            ready(source)
+            if (revision(source) != item.terms_revision
+                    or item.fields.get('text') != digest([source.email_subject, source.email_body])):
+                return False
+            refs = mapping(letter.company, source.branch, letter.dispatch.executor)
+            if any(letter.content[k] != value for k, value in refs.items()):
+                return False
+        return bool(sources)
+    except (Invalid, PermissionDenied, KeyError):
+        return False
+
+
+@transaction.atomic
 def reminder_allowed(operation_id, actor_id):
     if not (settings.FLOW_MAIL_ENABLED and settings.FLOW_MAIL_SEND_ENABLED):
         return False
@@ -160,11 +211,13 @@ def reminder_allowed(operation_id, actor_id):
     ).first()
     if not letter:
         return False
-    letter.checked_reminder_at = timezone.now()
-    letter.save(update_fields=['checked_reminder_at'])
     try:
         actor = User.objects.get(pk=actor_id, is_active=True)
+        if not eligible(letter.dispatch, actor):
+            return False
         sources = permissions(letter.dispatch, actor, lock=True, writing=True)
+        letter.checked_reminder_at = timezone.now()
+        letter.save(update_fields=['checked_reminder_at'])
         for item in letter.items.all():
             source = sources[item.request_id]
             if snapshot(source)[0]['request_revision'] != item.request_revision:

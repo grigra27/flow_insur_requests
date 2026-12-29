@@ -60,7 +60,7 @@
 <div class="alert alert-warning">Условия запроса изменились. Если предложения уже получены, проверьте их соответствие текущим условиям.</div>
 {% endif %}
 {% if request.additional_data.quote_resend_required %}
-<div class="alert alert-warning" id="quote-resend-warning">{% if mail_card.unresolved %}Нужна проверка обновлённых условий. <a href="{% url 'flow_mail:history' request.pk %}">Принять решение по каждой СК</a>{% else %}По заявке ранее были отправлены запросы. Направьте актуализированное письмо и документы, затем подтвердите статус «Письма отправлены».{% endif %}</div>
+<div class="alert alert-warning" id="quote-resend-warning">{% if mail_card.unresolved %}Условия изменились. Выберите действие для каждой СК в <a href="#request-mail">истории писем</a>.{% else %}По заявке ранее были отправлены запросы. Направьте актуализированное письмо и документы{% if not mail_card.sending %}, затем подтвердите статус «Письма отправлены»{% endif %}.{% endif %}</div>
 {% elif email_update_required %}
 <div class="alert alert-warning">Перед использованием комплекта проверьте письмо и скачайте актуальные документы.</div>
 {% endif %}
@@ -336,6 +336,7 @@
         </div>
 
         <!-- Письмо -->
+        <section id="request-mail" aria-label="Письмо страховщикам">
         {% if request.email_subject or request.email_body %}
         <div class="card mb-4">
             <div class="card-header rq-card-header">
@@ -350,6 +351,7 @@
                     {% if request.email_body %}
                     <button type="button" class="btn btn-outline-secondary btn-sm js-copy" data-copy-source="rq-email-body" title="Скопировать текст письма в буфер обмена"><i class="bi bi-clipboard"></i> <span>Копировать текст</span></button>
                     {% endif %}
+                    {% if not editor_url %}
                     {% if email_update_required %}
                     <a href="{% url 'insurance_requests:generate_email' request.pk %}" class="btn btn-warning btn-sm"><i class="bi bi-arrow-repeat"></i> Актуализировать</a>
                     {% endif %}
@@ -358,9 +360,10 @@
                     {% if request.status == 'uploaded' %}
                     <a href="{% url 'insurance_requests:generate_email' request.pk %}" class="btn btn-success btn-sm"><i class="bi bi-magic"></i> Сгенерировать</a>
                     {% endif %}
+                    {% endif %}
                 </div>
             </div>
-            {% if email_update_required %}
+            {% if email_update_required and not editor_url %}
             <div class="alert alert-warning m-3 mb-0">
                 <b>Изменились условия запроса страховщикам.</b> Проверьте текст письма и скачайте актуальные документы.
                 {% if request.status == 'emails_sent' %}<div class="mt-2">По заявке ранее были отправлены запросы страховщикам. Направьте актуализированное письмо и документы.</div>{% endif %}
@@ -377,17 +380,24 @@
                 <button type="button" class="rq-link-btn mt-2" id="rq-letter-toggle"><i class="bi bi-chevron-down"></i> Показать письмо полностью</button>
             </div>
             {% endif %}
+            {% if editor_url %}{% include "insurance_requests/includes/_mail_actions.html" %}{% endif %}
         </div>
         {% else %}
         <div class="card mb-4">
             <div class="card-body rq-empty">
                 <i class="bi bi-envelope"></i>
                 <h6>Письмо не сгенерировано</h6>
+                {% if editor_url %}
+                <p>Тема и текст будут составлены по данным заявки. Перед отправкой их можно изменить.</p>
+                {% else %}
                 <p>Нажмите кнопку ниже, чтобы создать письмо на основе данных заявки</p>
                 <a href="{% url 'insurance_requests:generate_email' request.pk %}" class="btn btn-primary"><i class="bi bi-magic"></i> Сгенерировать письмо</a>
+                {% endif %}
             </div>
+            {% if editor_url %}{% include "insurance_requests/includes/_mail_actions.html" %}{% endif %}
         </div>
         {% endif %}
+        </section>
     </div>
 
     <div class="col-lg-4">
@@ -396,14 +406,8 @@
         <!-- Комплект для страховщика: заявка PDF (красная) + шаблон ответа этой заявки (зелёная);
              для партии — PDF на всю партию и шаблоны остальных объектов списком ниже -->
         <div class="card mb-4 rq-kit">
-            <div class="card-header"><h6 class="mb-0"><i class="bi bi-send"></i> Отправка страховщику</h6></div>
+            <div class="card-header"><h6 class="mb-0"><i class="bi bi-{% if editor_url %}paperclip{% else %}send{% endif %}"></i> {% if editor_url %}Документы для СК{% else %}Отправка страховщику{% endif %}</h6></div>
             <div class="card-body">
-                {% if mail_card.enabled %}
-                <a class="btn btn-primary" href="{% url 'flow_mail:editor' request.pk %}"><i class="bi bi-send"></i> Подготовить отправку в СК</a>
-                <a href="{% url 'flow_mail:history' request.pk %}">История отправок и решения по СК</a>
-                {% for state,count in mail_card.counts %}<div class="rq-card-sub">{{ state }} · {{ count }}</div>{% endfor %}
-                {% if mail_card.unresolved %}<a class="alert alert-warning" href="{% url 'flow_mail:history' request.pk %}">Изменились условия. Требуется решение по {{ mail_card.unresolved|length }} СК.</a>{% endif %}
-                {% endif %}
                 <a href="{{ insurer_kit.pdf.url }}" class="rq-kit__btn rq-kit__btn--pdf js-kit-file" title="{{ insurer_kit.pdf.title }}">
                     <i class="bi bi-file-earmark-pdf-fill"></i>
                     <span><b>{% if insurer_kit.is_batch %}Заявка на партию (PDF){% else %}Заявка для страховщика (PDF){% endif %}</b><small>{{ insurer_kit.pdf.subtitle }}</small></span>
@@ -427,7 +431,11 @@
                 <button type="button" class="rq-kit__all" id="rq-kit-all">
                     <i class="bi bi-download"></i> {% if insurer_kit.is_batch %}Скачать все файлы ({{ insurer_kit.files|length }}){% else %}Скачать оба файла{% endif %}
                 </button>
+                {% if editor_url %}
+                <div class="rq-kit__hint">В редакторе к письму автоматически добавятся PDF и шаблон ответа для каждого выбранного объекта.</div>
+                {% else %}
                 <div class="rq-kit__hint">Приложите {% if insurer_kit.is_batch %}заявку и шаблоны{% else %}оба файла{% endif %} к письму страховщику. Шаблон ответа — свой у каждой заявки: общий шаблон не отправляйте. Ответ страховщика загрузите в свод.</div>
+                {% endif %}
             </div>
         </div>
         {% endif %}
@@ -439,9 +447,12 @@
                     <span class="rq-label mb-0">Текущий статус:</span>
                     <span id="status-badge" class="rq-status rq-status--{{ request.status }}">{{ request.get_status_display }}</span>
                 </div>
-                <form id="status-form">
+                <form id="status-form" method="post" action="{% url 'insurance_requests:change_request_status' request.pk %}">
                     {% csrf_token %}
-                    {% if mail_card.enabled %}<div class="rq-card-sub mb-2">Статус «Письма отправлены» вручную отмечает отправку из внешней почты. Новое письмо не создаётся.</div>{% endif %}
+                    <input type="hidden" name="from_card" value="1">
+                    <input type="hidden" name="current_status" value="{{ request.status }}">
+                    {% if editor_url and request.status == 'uploaded' %}<div class="rq-card-sub mb-2">Выберите «Письмо сгенерировано», чтобы открыть редактор.</div>{% endif %}
+                    {% if mail_card.enabled %}<div class="rq-card-sub mb-2">Отмечайте «Письма отправлены» вручную только при отправке из внешней почты.</div>{% endif %}
                     <label for="request-status-select" class="rq-label">Изменить статус:</label>
                     <div class="input-group">
                         {{ status_form.status }}
@@ -481,7 +492,7 @@
                     <ol class="rq-steps">
                         <li class="{% if request.status == 'uploaded' %}is-current{% else %}is-done{% endif %}">Сгенерируйте письмо</li>
                         <li class="{% if request.status == 'email_generated' %}is-current{% endif %}">Отправьте письма страховщикам</li>
-                        <li class="{% if request.status == 'email_generated' %}is-current{% endif %}">Поставьте статус «Письма отправлены»</li>
+                        {% if not mail_card.sending %}<li class="{% if request.status == 'email_generated' %}is-current{% endif %}">Поставьте статус «Письма отправлены»</li>{% endif %}
                     </ol>
                     <button type="button" class="btn btn-outline-secondary w-100" disabled title="Доступно после статуса «Письма отправлены»"><i class="bi bi-plus-circle"></i> Создать свод</button>
                 </div>
@@ -749,6 +760,10 @@ a.rq-tile__name:hover { color: #166534; }
 .rq-letter.is-open { max-height: none; }
 .rq-letter.is-open::after { display: none; }
 .rq-letter pre { margin: 0; white-space: pre-wrap; font-family: inherit; font-size: 0.86rem; line-height: 1.55; color: var(--rq-ink-2); }
+.rq-mail-actions { display: grid; gap: .7rem; border-top: 1px solid var(--rq-border); padding: 1rem; }
+.rq-mail-actions__row { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem 1.2rem; }
+.rq-mail-actions__row > a:not(.btn) { font-size: .9rem; font-weight: 600; }
+#request-mail { scroll-margin-top: 6rem; overflow-wrap: anywhere; }
 .rq-link-btn { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0; border: 0; background: none; font-size: 0.82rem; font-weight: 600; color: var(--app-primary); }
 .rq-link-btn:hover { text-decoration: underline; }
 .rq-empty { padding: 1.75rem 1rem; text-align: center; color: var(--rq-muted); }
@@ -921,8 +936,7 @@ document.addEventListener('DOMContentLoaded', function () {
             statusSelect.disabled = true;
             changeStatusBtn.innerHTML = '<i class="bi bi-hourglass-split"></i>';
 
-            const formData = new FormData();
-            formData.append('csrfmiddlewaretoken', document.querySelector('[name=csrfmiddlewaretoken]').value);
+            const formData = new FormData(statusForm);
             formData.append('status', newStatus);
 
             fetch('{% url "insurance_requests:change_request_status" request.pk %}', {
@@ -932,6 +946,10 @@ document.addEventListener('DOMContentLoaded', function () {
             })
             .then(response => response.json())
             .then(data => {
+                if (data.redirect_url) {
+                    window.location.assign(data.redirect_url);
+                    return;
+                }
                 if (data.success) {
                     if (confirmingResend) {
                         window.location.reload();
@@ -940,6 +958,7 @@ document.addEventListener('DOMContentLoaded', function () {
                     updateStatusBadges(data.new_status, data.new_status_display);
                     refreshSummarySection();
                     statusSelect.dataset.currentStatus = data.new_status;
+                    statusForm.elements.current_status.value = data.new_status;
                     showStatusMessage(data.message, 'success');
                 } else {
                     showStatusMessage(data.error || 'Произошла ошибка при изменении статуса', 'error');

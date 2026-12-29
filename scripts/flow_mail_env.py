@@ -17,6 +17,10 @@ def settings_for_release(env):
 
     enabled = flag("FLOW_MAIL_ENABLED")
     send = flag("FLOW_MAIL_SEND_ENABLED")
+    restricted = not env.get("FLOW_MAIL_OWNER_ONLY", "").strip() or flag("FLOW_MAIL_OWNER_ONLY")
+    owner = env.get("FLOW_MAIL_OWNER_ID", "").strip() or "0"
+    if not re.fullmatch(r"0|[1-9][0-9]{0,17}", owner) or (restricted and send and owner == "0"):
+        raise ValueError("Missing or invalid sending account")
     if send and not enabled:
         raise ValueError("Sending requires Flow Mail")
     url = env.get("FLOW_MAIL_API_URL", "").rstrip("/")
@@ -25,6 +29,8 @@ def settings_for_release(env):
     result = {
         "FLOW_MAIL_ENABLED": str(enabled).lower(),
         "FLOW_MAIL_SEND_ENABLED": str(send).lower(),
+        "FLOW_MAIL_OWNER_ONLY": str(restricted).lower(),
+        "FLOW_MAIL_OWNER_ID": owner,
         "FLOW_MAIL_API_URL": url,
     }
     seen = {env.get("FLOW_SERVICE_TOKEN"), env.get("TIMEWEB_SECRET_KEY")}

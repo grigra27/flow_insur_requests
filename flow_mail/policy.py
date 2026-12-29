@@ -38,6 +38,19 @@ def allowed(user, source):
     return user.is_active and has_user_access(user) and object_allowed(user, source)
 
 
+def can_send(user):
+    if not (settings.FLOW_MAIL_ENABLED and settings.FLOW_MAIL_SEND_ENABLED and user.is_active
+            and has_user_access(user) and v2_visible(user)):
+        return False
+    if not settings.FLOW_MAIL_OWNER_ONLY:
+        return True
+    return bool(settings.FLOW_MAIL_OWNER_ID > 0 and user.pk == settings.FLOW_MAIL_OWNER_ID)
+
+
+def manual_recipient(user):
+    return settings.FLOW_MAIL_OWNER_ONLY and can_send(user)
+
+
 def object_allowed(user, source):
     check = getattr(settings, 'FLOW_MAIL_OBJECT_ACCESS', None)
     if isinstance(check, str):

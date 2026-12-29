@@ -1,83 +1,117 @@
 {% extends 'flow_mail/base.html' %}
-{% load flow_mail_labels %}
-{% block mail_content %}
-<h1>{% if group.confirmed_at %}Результаты отправки{% else %}Итоговая проверка{% endif %}</h1>
-<div class="sheet">
-<h2>Писем {{ totals.letters }} · СК {{ totals.insurers }} · объектов {{ totals.objects }} · скрытых копий {{ totals.bcc }}</h2>
-<div>Отправитель {{ group.preview.sender_name }} {{ group.preview.sender }} · ответы на {{ group.preview.reply_to }}</div>
-<div>Сотрудник {{ author.get_full_name|default:author.username }} · создано {{ group.created_at|date:'d.m.Y H:i' }} МСК · версия {{ group.revision }}</div>
-{% if group.checked_at %}<div>Последняя сверка {{ group.checked_at|date:'d.m.Y H:i:s' }} МСК</div>{% endif %}
-{% if group.issue %}<div class="alert alert-warning mt-2">Нужна проверка. Не отправляйте письмо заново до уточнения результата. {{ group.issue|mail_issue }}</div>{% endif %}
-{% if group.confirmed_at %}<p class="muted">Принятие почтовым сервером не подтверждает доставку получателю.</p>
-<form method="post" id="refresh" action="{% url 'flow_mail:action' group.pk %}">{% csrf_token %}<input type="hidden" name="action" value="refresh"><input name="etag" type="hidden" value="{{ etag }}"><button class="btn btn-outline-secondary btn-sm">Сверить результат</button></form>{% endif %}
-</div>
-{% for letter in letters %}
-<section class="sheet">
-<h2 class="message-title">{{ letter.company_name }} · {{ letter.get_kind_display }} <span class="state {{ letter.state }}">{{ letter.get_state_display }}</span></h2>
-<details class="info-line"><summary>Номер операции и версии объектов</summary>
-<div>{{ letter.pk }}</div>
-{% for item in letter.items.all %}<div>Объект № {{ item.position }} · {{ item.terms_revision }}</div>{% endfor %}</details>
-{% if letter.changed_at %}<div>{{ letter.changed_at|date:'d.m.Y H:i:s' }} МСК · {{ letter.result.message_id }}</div>{% endif %}
-{% if letter.state == 'unknown' %}<div class="alert alert-warning">Результат неизвестен. Обратитесь к оператору для сверки. Повтор заблокирован.</div>{% endif %}
-{% if letter.result.reason_code %}<div class="alert alert-info mt-2">{{ letter.result.reason_code|mail_issue }}</div>{% endif %}
-{% if letter.result.recipients %}
-{% for rec in letter.result.recipients %}<div>{% if rec.role == 'to' %}Кому{% else %}Копия{% endif %} · {{ rec.address }} · {% if rec.state == 'accepted' %}принято{% elif rec.state == 'rejected' %}отклонено{% elif rec.state == 'not_sent' %}не передано{% else %}нужна сверка{% endif %} {{ rec.code|default:'' }}</div>{% endfor %}
-{% endif %}
-{% if letter.result.copy_status %}<div>Контрольная копия · {{ letter.result.copy_status|mail_status }}</div>{% endif %}
-{% if letter.content.override_reason %}<div class="alert alert-info mt-2">Разовая правка · {{ letter.content.override_reason }}<br>По правилу · {{ letter.content.original_to|join:', '|default:'нет' }} / {{ letter.content.original_cc|join:', '|default:'нет' }}</div>{% endif %}
-{% if letter.content.reason_code %}<div>Основание · {{ letter.content.reason_code|mail_status }} {{ letter.content.reason_text }}</div>{% endif %}
-{% with m=letter.content.manifest %}
-<div class="variant">Кому · {{ m.to|join:', ' }}<br>Копия · {{ m.cc|join:', '|default:'нет' }} · скрытых копий {{ m.bcc_count }}</div>
-<details {% if not group.confirmed_at %}open{% endif %}><summary>{{ m.subject }}</summary><pre>{{ m.body }}</pre>
-<div class="muted">Вложений {{ m.files|length }} · готовое письмо {{ m.mime_size_bytes|filesizeformat }}</div>
-{% for f in m.files %}<div class="attachment"><a href="{% url 'flow_mail:download' letter.pk f.upload_id %}">{{ f.filename }}</a> <span>{{ f.size_bytes|filesizeformat }}</span></div><br>{% endfor %}
-</details>{% endwith %}
-{% if letter.state == 'queued' and owner %}<form method="post" action="{% url 'flow_mail:cancel' group.pk letter.pk %}">{% csrf_token %}<button class="btn btn-outline-danger btn-sm" name="action" value="cancel">Отменить до начала передачи</button></form>{% endif %}
-{% if letter.state == 'failed' or letter.state == 'partial' %}<a href="{% url 'flow_mail:retry' letter.items.first.request_id letter.pk %}">Проверить повтор отклонённым адресатам</a>{% endif %}
-{% if letter.state == 'failed' and letter.purpose == 'quote' %}<div><a href="{% url 'flow_mail:editor' letter.items.first.request_id %}?mode={% if group.mode == 'batch_common' %}batch_common{% else %}single{% endif %}">Исправить адрес или проверить новую версию</a></div>{% endif %}
-</section>
-{% endfor %}
-{% if group.state == 'draft' and owner %}
-<form method="post" action="{% url 'flow_mail:action' group.pk %}" class="sheet">
-{% csrf_token %}<input type="hidden" name="proof" value="{{ proof }}">
-<div>Просмотр действует до {{ group.expires_at|date:'d.m.Y H:i:s' }} МСК</div>
-{% if totals.letters > 15 %}<label class="alert alert-warning"><input type="checkbox" name="volume" value="{{ volume }}" required>Подтверждаю объём · объектов {{ totals.objects }}, СК {{ totals.insurers }}, писем {{ totals.letters }}, скрытых копий {{ totals.bcc }}</label>{% endif %}
-<div class="fm-actions">
-<button name="action" value="cancel" formnovalidate class="btn btn-outline-secondary">Отменить просмотр</button>
-{% if sending %}<button class="btn btn-primary" name="action" value="confirm">Отправить {{ totals.letters|mail_count }} в {{ totals.insurers }} СК</button>
-{% else %}Отправка отключена.{% endif %}
-</div></form>
-<script>
-(()=>{
- const form=document.querySelector('.fm form.sheet');
- form.onsubmit=function(event){
-   if(this.dataset.busy)return false;
-   this.dataset.busy='1';
-   this.setAttribute('aria-busy','true');
-   const button=event.submitter;
-   if(button){
-     button.dataset.label=button.textContent;
-     button.textContent=button.value==='confirm'?'Проверяем подтверждение…':'Отменяем просмотр…';
-   }
-   this.querySelectorAll('button').forEach(el=>el.setAttribute('aria-disabled','true'));
- };
- window.addEventListener('pageshow',()=>{
-   delete form.dataset.busy;
-   form.removeAttribute('aria-busy');
-   form.querySelectorAll('button').forEach(el=>{
-     el.removeAttribute('aria-disabled');
-     if(el.dataset.label)el.textContent=el.dataset.label;
-   });
- });
-})();
-</script>
-{% elif group.state == 'cancelled' or group.state == 'expired' %}<p>Просмотр отменён или истёк. Для отправки требуется новая проверка.</p>{% endif %}
-{% if watching %}
-<script>
-(()=>{ const form=document.getElementById('refresh');let delay=5000;
-async function tick(){try{const res=await fetch(form.action,{method:'POST',body:new FormData(form),headers:{'X-Requested-With':'XMLHttpRequest'}});
-if(!res.ok)throw Error();const result=await res.json();if(result.changed)return location.reload();
-delay=result.unavailable?Math.min(60000,delay*2):5000;}catch{delay=Math.min(60000,delay*2)}setTimeout(tick,delay)}setTimeout(tick,delay)})();
-</script>
-{% endif %}
+{% load flow_mail_labels static %}
+{% block mail_heading %}{% if group.confirmed_at %}Результаты отправки{% else %}Итоговая проверка{% endif %}{% endblock %}
+{% block mail_mode %}
+  {% if invalid_recipients and group.preview.owner_review and owner and group.state == 'draft' and not expired %}<div class="mode"><i class="bi bi-eye" aria-hidden="true"></i><span><b>Отправка отключена.</b> Адрес .invalid подходит только для просмотра. Укажите рабочий адрес вручную.</span></div>
+  {% elif group.state == 'draft' and not expired %}{{ block.super }}{% endif %}
 {% endblock %}
+{% block mail_content %}
+{% if group.issue %}<div class="alert alert-warning" role="alert">Нужна проверка. Не отправляйте письмо заново до уточнения результата. {{ group.issue|mail_issue }}</div>{% endif %}
+{% if group.state == 'cancelled' or group.state == 'expired' or expired %}
+<div class="alert alert-warning" role="alert">Просмотр отменён или истёк. Для отправки требуется новая проверка.</div>
+{% endif %}
+<div class="split review">
+  <div>
+    {% for letter in letters %}
+    <section class="sheet letter">
+      <div class="message-title">
+        <h2>{{ letter.company_name }}</h2>
+        <span class="state {{ letter.state }}">{% if expired %}Срок истёк{% else %}{{ letter.get_state_display }}{% endif %}</span>
+      </div>
+      {% with m=letter.content.manifest %}
+        <div class="addresses">
+          <div>Кому · {{ m.to|join:', ' }}</div>
+          <div>Копия · {{ m.cc|join:', '|default:'нет' }}</div>
+          <div class="muted">{{ letter.get_kind_display }} · скрытых копий {{ m.bcc_count }}</div>
+        </div>
+        {% if letter.content.override_reason %}
+          <div class="muted">Основание разовой адресации · {{ letter.content.override_reason }}</div>
+          {% if not owner_only %}<div class="muted">По правилу · {{ letter.content.original_to|join:', '|default:'нет' }} / {{ letter.content.original_cc|join:', '|default:'нет' }}</div>{% endif %}
+        {% endif %}
+        {% if letter.content.reason_code %}<div class="muted">Основание · {{ letter.content.reason_code|mail_status }} {{ letter.content.reason_text }}</div>{% endif %}
+        {% if letter.state == 'unknown' %}<div class="alert alert-warning">Результат неизвестен. Обратитесь к оператору для сверки. Повтор заблокирован.</div>{% endif %}
+        {% if letter.result.reason_code %}<div class="alert alert-info mt-2">{{ letter.result.reason_code|mail_issue }}</div>{% endif %}
+        {% for rec in letter.result.recipients %}
+          <div class="status-line">{{ rec.address }} <span class="state {{ rec.state }}">{% if rec.state == 'accepted' %}принято{% elif rec.state == 'rejected' %}отклонено{% elif rec.state == 'not_sent' %}не передано{% else %}нужна сверка{% endif %} {{ rec.code|default:'' }}</span></div>
+        {% endfor %}
+        {% if letter.result.copy_status %}<div class="muted">Контрольная копия · {{ letter.result.copy_status|mail_status }}</div>{% endif %}
+        <details class="letter-body variant" {% if not group.confirmed_at %}open{% endif %}>
+          <summary>{{ m.subject }}</summary>
+          <pre>{{ m.body }}</pre>
+          <div class="files">
+            {% for f in m.files %}
+            <a class="attachment" href="{% url 'flow_mail:download' letter.pk f.upload_id %}">
+              <i class="bi bi-download" aria-hidden="true"></i><span>{{ f.filename }}</span> <small>{{ f.size_bytes|filesizeformat }}</small>
+            </a>
+            {% endfor %}
+          </div>
+          <div class="muted">Вложений {{ m.files|length }} · готовое письмо {{ m.mime_size_bytes|filesizeformat }}</div>
+        </details>
+      {% endwith %}
+      <details class="info-line">
+        <summary>Номер операции и версии объектов</summary>
+        <div>{{ letter.pk }}</div>
+        {% if letter.changed_at %}<div>{{ letter.changed_at|date:'d.m.Y H:i:s' }} МСК · {{ letter.result.message_id }}</div>{% endif %}
+        {% for item in letter.items.all %}<div>Объект № {{ item.position }} · {{ item.terms_revision }}</div>{% endfor %}
+      </details>
+      {% if letter.state == 'queued' and owner %}<form method="post" action="{% url 'flow_mail:cancel' group.pk letter.pk %}">{% csrf_token %}<button class="btn btn-outline-danger btn-sm" name="action" value="cancel">Отменить до начала передачи</button></form>{% endif %}
+      {% if letter.state == 'failed' or letter.state == 'partial' %}<a href="{% url 'flow_mail:retry' letter.items.first.request_id letter.pk %}">Проверить повтор отклонённым адресатам</a>{% endif %}
+      {% if letter.state == 'failed' and letter.purpose == 'quote' %}<div><a href="{% url 'flow_mail:editor' letter.items.first.request_id %}?mode={% if group.mode == 'batch_common' %}batch_common{% else %}single{% endif %}">Исправить адрес или проверить новую версию</a></div>{% endif %}
+    </section>
+    {% endfor %}
+  </div>
+  <div class="review-side">
+    <section class="sheet">
+      <h2><i class="bi bi-envelope" aria-hidden="true"></i> {{ totals.letters|mail_count }} в {{ totals.insurers }} СК</h2>
+      <div class="muted">Объектов {{ totals.objects }} · скрытых копий {{ totals.bcc }}</div>
+      <div class="metadata"><span>Отправитель</span>{{ group.preview.sender_name }} {{ group.preview.sender }}</div>
+      <div class="metadata"><span>Ответы на</span>{{ group.preview.reply_to }}</div>
+      <details class="info-line"><summary>Кто подготовил</summary>
+        {{ author.get_full_name|default:author.username }} · {{ group.created_at|date:'d.m.Y H:i' }} МСК · версия {{ group.revision }}
+      </details>
+      {% if group.checked_at %}<div class="muted">Последняя сверка {{ group.checked_at|date:'d.m.Y H:i:s' }} МСК</div>{% endif %}
+      {% if group.confirmed_at %}
+        <p class="muted">Принятие почтовым сервером не подтверждает доставку получателю.</p>
+        <form method="post" id="refresh" action="{% url 'flow_mail:action' group.pk %}"{% if watching %} data-watching="1"{% endif %}>
+          {% csrf_token %}<input type="hidden" name="action" value="refresh"><input name="etag" type="hidden" value="{{ etag }}">
+          <button class="btn btn-outline-secondary btn-sm">Сверить результат</button>
+        </form>
+      {% endif %}
+      {% if edit_url %}
+        <a class="btn btn-outline-primary btn-sm mt-2" href="{{ edit_url }}"><i class="bi bi-pencil" aria-hidden="true"></i> Вернуться к редактированию</a>
+        <div class="muted mt-2">Проверьте адреса ещё раз и приложите дополнительные файлы заново.</div>
+      {% endif %}
+      {% if group.confirmed_at or group.state == 'cancelled' or expired or group.state == 'expired' %}
+        <div class="fm-actions mt-3">
+          {% if origin.summary %}<a class="btn btn-primary btn-sm" href="{% url 'summaries:summary_detail' origin.summary.pk %}">Открыть свод</a>{% endif %}
+          <a class="btn btn-outline-primary btn-sm" href="{% url 'insurance_requests:request_detail' group.origin_id %}">Открыть заявку</a>
+        </div>
+      {% endif %}
+    </section>
+    {% if group.state == 'draft' and owner and not expired %}
+    <form method="post" id="approval" action="{% url 'flow_mail:action' group.pk %}" class="sheet">
+      {% csrf_token %}<input type="hidden" name="proof" value="{{ proof }}">
+      <div class="muted"><i class="bi bi-clock" aria-hidden="true"></i> Просмотр действует до {{ group.expires_at|date:'d.m.Y H:i:s' }} МСК</div>
+      {% if sending and not invalid_recipients %}
+        {% if owner_only %}
+          {% for letter in letters %}
+          <div class="recipient">
+            <strong>{{ letter.company_name }}</strong>
+            <div>Кому · {{ letter.content.manifest.to|join:', ' }}</div>
+            {% if letter.content.manifest.cc %}<div>Копия · {{ letter.content.manifest.cc|join:', ' }}</div>{% endif %}
+          </div>
+          {% endfor %}
+          <label class="approval"><input type="checkbox" name="approve_recipients" value="{{ proof }}" autocomplete="off" required>Адреса сверены. Подтверждаю реальную отправку этим получателям.</label>
+        {% endif %}
+        {% if totals.letters > 15 %}<label class="approval"><input type="checkbox" name="volume" value="{{ volume }}" autocomplete="off" required>Подтверждаю объём · объектов {{ totals.objects }}, СК {{ totals.insurers }}, писем {{ totals.letters }}, скрытых копий {{ totals.bcc }}</label>{% endif %}
+      {% endif %}
+      <div class="approval-actions">
+        <button name="action" value="cancel" formnovalidate class="text-action">Отменить просмотр</button>
+        {% if sending and not invalid_recipients %}<button class="btn btn-primary" name="action" value="confirm">Отправить {{ totals.letters|mail_count }} в {{ totals.insurers }} СК</button>{% endif %}
+      </div>
+    </form>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
+{% block extra_js %}<script src="{% static 'flow_mail/detail.js' %}"></script>{% endblock %}

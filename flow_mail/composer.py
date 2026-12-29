@@ -22,7 +22,7 @@ from .ledger import History, basis
 from .models import Dispatch, Item, Letter
 from .policy import (
     Invalid, addresses, authorize, changed_labels, check_members, client, digest, mappings, ready, resolve,
-    snapshots as source_snapshots,
+    manual_recipient, snapshots as source_snapshots,
 )
 
 RESEND_REASONS = {
@@ -114,6 +114,7 @@ def plan(user, origin, mode, kind, previous=None, *, only=None):
     ).exclude(request_id__in=snapshots.keys()).values_list('letter_id', flat=True))
     branches = {s.branch for s in sources}
     links = mappings(company_ids, branches, executor)
+    manual = manual_recipient(user) and not previous
     rows = []
     past_reminders = defaultdict(list)
     if kind == 'reminder':
@@ -141,13 +142,15 @@ def plan(user, origin, mode, kind, previous=None, *, only=None):
         row.update(past_letters=list(prior_letters.values()), changes=changes)
         try:
             routes = {branch: resolve(api, company, branch, executor, index=links) for branch in branches}
-            row['available'] = all(r['state'] == 'ready' for r in routes.values())
+            row['available'] = not manual and all(r['state'] == 'ready' for r in routes.values())
             for text in texts:
                 group = text['sources']
                 route = routes[group[0].branch]
                 origins = {s.pk: basis(s, company, kind, previous, index=history) for s in group}
                 key = f"{company.pk}_{text['key']}"
                 initial = retry_addresses(previous) if previous else route
+                if manual:
+                    initial = dict(to=[], cc=[])
                 row['variants'].append(dict(
                     key=key, text=text, route=route, origins=origins,
                     to=', '.join(initial['to']), cc=', '.join(initial['cc']),
@@ -159,7 +162,8 @@ def plan(user, origin, mode, kind, previous=None, *, only=None):
             row['available'] = False
         rows.append(row)
     return dict(mode=mode, kind=kind, origin=origin, sources=sources, texts=texts, rows=rows,
-                snapshots=snapshots, previous=previous, executor=executor, api=api)
+                snapshots=snapshots, previous=previous, executor=executor, api=api,
+                manual_recipient=bool(manual))
 
 
 def checked_text(subject, body):
@@ -187,7 +191,7 @@ def make_operation(ctx, row, variant, post):
         if (dict(to=to, cc=cc) != retry_addresses(previous) or subject != text['subject']
                 or body != text['body']):
             raise Invalid('Повтор отклонённых получателей не допускает изменения письма.')
-    elif changed and not override:
+    elif (changed or ctx.get('manual_recipient')) and not override:
         raise Invalid('Укажите основание разовой адресации.')
     reason, explanation = REASONS.get(kind), ''
     if kind == 'resend':
@@ -372,6 +376,10 @@ def prepare(ctx, user, post, files):
         raise Invalid('Срок просмотра истёк.')
     group.preview = {k: preview[k] for k in ('preview_token', 'sender', 'reply_to', 'totals')}
     group.preview['sender_name'] = preview.get('sender_name', '')
+    if ctx.get('editor_id'):
+        group.preview['editor_id'] = str(ctx['editor_id'])
+    if manual_recipient(user):
+        group.preview['owner_review'] = user.pk
     group.revision = preview['revision']
     with transaction.atomic():
         group.save(force_insert=True)

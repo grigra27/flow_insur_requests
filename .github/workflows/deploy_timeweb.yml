@@ -162,6 +162,8 @@ jobs:
         FLOW_POLIS_BASE_URL: ${{ vars.FLOW_POLIS_BASE_URL }}
         FLOW_MAIL_ENABLED: ${{ vars.FLOW_MAIL_ENABLED }}
         FLOW_MAIL_SEND_ENABLED: ${{ vars.FLOW_MAIL_SEND_ENABLED }}
+        FLOW_MAIL_OWNER_ONLY: ${{ vars.FLOW_MAIL_OWNER_ONLY }}
+        FLOW_MAIL_OWNER_ID: ${{ vars.FLOW_MAIL_OWNER_ID }}
         FLOW_MAIL_API_URL: ${{ vars.FLOW_MAIL_API_URL }}
         FLOW_MAIL_RESOLVE_TOKEN: ${{ secrets.FLOW_MAIL_RESOLVE_TOKEN }}
         FLOW_MAIL_UPLOAD_TOKEN: ${{ secrets.FLOW_MAIL_UPLOAD_TOKEN }}
@@ -437,9 +439,17 @@ jobs:
           echo "SSL_ENABLED: $(grep SSL_ENABLED .env)"
           echo "COMPOSE_PROFILES: $COMPOSE_PROFILES"
           
-          echo "➡️ Перезапускаем docker-compose..."
-          docker-compose -f docker-compose.yml down --remove-orphans
-          COMPOSE_PROFILES="$COMPOSE_PROFILES" docker-compose -f docker-compose.yml up -d --force-recreate
+          # The read pilot joins Postgres and Nginx to separate private networks.
+          # Its mTLS listener is provisioned inside the running proxy by the operator.
+          reader=$(docker ps -aq --filter name=^/flow-lite-reader-zs$)
+          edge=$(docker network ls -q --filter name=^flow-lite-reader-edge$)
+          if [ -n "$reader$edge" ]; then
+            test "$COMPOSE_PROFILES" = ssl
+            python3 scripts/timeweb_web_release.py
+          else
+            docker-compose -f docker-compose.yml down --remove-orphans
+            COMPOSE_PROFILES="$COMPOSE_PROFILES" docker-compose -f docker-compose.yml up -d --force-recreate
+          fi
           
           echo "➡️ Ожидаем запуска сервисов..."
           sleep 30

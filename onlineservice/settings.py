@@ -474,6 +474,9 @@ FLOW_SEIZED_LINK_ENABLED = config('FLOW_SEIZED_LINK_ENABLED', default=False, cas
 # Insurer mail. Both switches are opt-in. The ledger remains available for reconciliation.
 FLOW_MAIL_ENABLED = config('FLOW_MAIL_ENABLED', default=False, cast=bool)
 FLOW_MAIL_SEND_ENABLED = config('FLOW_MAIL_SEND_ENABLED', default=False, cast=bool)
+# A live deployment must explicitly leave the restricted rollout to allow all staff.
+FLOW_MAIL_OWNER_ONLY = config('FLOW_MAIL_OWNER_ONLY', default=FLOW_MAIL_SEND_ENABLED, cast=bool)
+FLOW_MAIL_OWNER_ID = config('FLOW_MAIL_OWNER_ID', default=0, cast=int)
 FLOW_MAIL_API_URL = config('FLOW_MAIL_API_URL', default='')
 FLOW_MAIL_API_TOKEN = config('FLOW_MAIL_API_TOKEN', default='')
 FLOW_MAIL_CHECK_TOKEN = config('FLOW_MAIL_CHECK_TOKEN', default='')

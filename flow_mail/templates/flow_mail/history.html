@@ -1,37 +1,53 @@
 {% extends 'flow_mail/base.html' %}
 {% load flow_mail_labels %}
+{% block mail_heading %}История писем{% endblock %}
 {% block mail_content %}
-<h1>История отправок</h1>
 {% if card.enabled %}
-<div class="fm-actions">
-<a href="{% url 'flow_mail:editor' origin.pk %}" class="btn btn-primary">Подготовить отправку в СК</a>
-<a href="{% url 'flow_mail:editor' origin.pk %}?kind=resend">Отправить повторно</a>
-<a href="{% url 'flow_mail:editor' origin.pk %}?kind=update">Отправить изменения</a>
-{% if origin.summary %}<a href="{% url 'flow_mail:editor' origin.pk %}?kind=reminder">Напомнить страховщикам</a>{% endif %}
-</div>
+<nav class="fm-actions mb-3" aria-label="Подготовка писем">
+  <a href="{% url 'flow_mail:editor' origin.pk %}" class="btn btn-primary btn-sm" title="Подготовить отправку в СК"><i class="bi bi-envelope" aria-hidden="true"></i> Подготовить письма</a>
+  <a href="{% url 'flow_mail:editor' origin.pk %}?kind=resend" class="btn btn-outline-secondary btn-sm">Повторное письмо</a>
+  <a href="{% url 'flow_mail:editor' origin.pk %}?kind=update" class="btn btn-outline-secondary btn-sm">Изменение условий</a>
+  {% if origin.summary %}<a href="{% url 'flow_mail:editor' origin.pk %}?kind=reminder" class="btn btn-outline-secondary btn-sm">Напоминание</a>{% endif %}
+</nav>
 {% endif %}
 {% for decision in card.unresolved %}
 <section class="sheet">
-<h2>{{ decision.company }} · изменились условия</h2>
-<a href="{% url 'flow_mail:editor' origin.pk %}?kind=update">Отправить изменения</a>
-<details><summary>Повторная отправка не требуется</summary>
-<form method="post" action="{% url 'flow_mail:decision' decision.pk %}">{% csrf_token %}
-<label>Причина<select name="reason" class="form-select" required><option value="">Выберите причину</option>{% for code,label in card.reasons %}<option value="{{ code }}">{{ label }}</option>{% endfor %}</select></label>
-<label>Пояснение<input name="explanation" class="form-control" maxlength="2000"></label>
-<button class="btn btn-outline-primary mt-2">Сохранить решение по этой СК</button></form></details>
-</section>{% endfor %}
-<section class="sheet"><h2>Письма и просмотры</h2>
-{% for letter in letters %}<div class="variant">
-<a href="{% url 'flow_mail:detail' letter.dispatch_id %}"><b>{{ letter.company_name }}</b> · {{ letter.get_kind_display }} </a> <span class="state {{ letter.state }}">{{ letter.get_state_display }}</span>
-<div class="muted">Сотрудник № {{ letter.dispatch.actor_id }} · {{ letter.dispatch.created_at|date:'d.m.Y H:i' }} МСК · {{ letter.pk }}</div>
-{% if letter.dispatch.issue %}<div class="text-danger">{{ letter.dispatch.issue|mail_issue }}</div>{% endif %}
-</div>{% empty %}Писем пока нет.{% endfor %}
-{% for item in marks %}<div class="variant">Отправлено из внешней почты · сотрудник № {{ item.actor_id }} · {{ item.created_at|date:'d.m.Y H:i' }} МСК</div>{% endfor %}
-{% for item in decisions %}<div class="variant">{{ item.company }} · {{ item.get_reason_display }} {{ item.explanation }} · {{ item.closed_at|date:'d.m.Y H:i' }} МСК · сотрудник № {{ item.actor_id|default:'—' }}</div>{% endfor %}
+  <h2>{{ decision.company }} · изменились условия</h2>
+  <a href="{% url 'flow_mail:editor' origin.pk %}?kind=update">Изменение условий</a>
+  <details><summary>Повторная отправка не требуется</summary>
+    <form method="post" action="{% url 'flow_mail:decision' decision.pk %}">{% csrf_token %}
+      <label>Причина<select name="reason" class="form-select" required><option value="">Выберите причину</option>{% for code,label in card.reasons %}<option value="{{ code }}">{{ label }}</option>{% endfor %}</select></label>
+      <label>Пояснение<input name="explanation" class="form-control" maxlength="2000"></label>
+      <button class="btn btn-outline-primary mt-2">Сохранить решение по этой СК</button>
+    </form>
+  </details>
 </section>
-{% if edits %}<details class="sheet"><summary>Мои редакции текста</summary>
-{% for edit in edits %}<details class="variant"><summary>{{ edit.saved_at|date:'d.m.Y H:i:s' }} МСК</summary>
-{% if edit.fields.kind != 'retry' %}<a href="{% url 'flow_mail:editor' origin.pk %}?saved={{ edit.pk }}&mode={{ edit.mode }}&kind={{ edit.fields.kind }}">Открыть редакцию и проверить адреса заново</a>{% endif %}
-{% for field,value in edit.fields.items %}{% if value and field != 'kind' %}<pre>{{ value }}</pre>{% endif %}{% endfor %}</details>{% endfor %}
-</details>{% endif %}
+{% endfor %}
+{% if edits %}
+<details class="sheet"><summary>Мои черновики и редакции текста · {{ edits|length }}</summary>
+  <div class="muted">Здесь хранятся тексты. При повторной проверке выберите адресатов и приложите дополнительные файлы заново.</div>
+  {% for edit in edits %}
+    <details class="variant"><summary>{{ edit.saved_at|date:'d.m.Y H:i:s' }} МСК</summary>
+      {% if edit.fields.kind != 'retry' %}<a href="{% url 'flow_mail:editor' origin.pk %}?saved={{ edit.pk }}&amp;mode={{ edit.mode }}&amp;kind={{ edit.fields.kind }}">Открыть редакцию и проверить адреса заново</a>{% endif %}
+      {% for field,value in edit.fields.items %}{% if value and field != 'kind' %}<pre>{{ value }}</pre>{% endif %}{% endfor %}
+    </details>
+  {% endfor %}
+</details>
+{% endif %}
+<section class="sheet">
+  <h2><i class="bi bi-clock-history" aria-hidden="true"></i> Письма и просмотры</h2>
+  {% for letter in letters %}
+    <div class="history-item variant">
+      <div class="message-title">
+        <a href="{% url 'flow_mail:detail' letter.dispatch_id %}"><b>{{ letter.company_name }}</b> · {{ letter.get_kind_display }}</a>
+        <span class="state {{ letter.state }}">{{ letter.get_state_display }}</span>
+      </div>
+      <div class="muted">{{ letter.dispatch.created_at|date:'d.m.Y H:i' }} МСК · сотрудник № {{ letter.dispatch.actor_id }}</div>
+      {% if letter.dispatch.issue %}<div class="text-danger">{{ letter.dispatch.issue|mail_issue }}</div>{% endif %}
+      <details class="info-line"><summary>Номер операции</summary>{{ letter.pk }}</details>
+    </div>
+  {% empty %}<div class="muted">Писем пока нет.</div>{% endfor %}
+  {% for item in marks %}<div class="variant">Отправлено из внешней почты · сотрудник № {{ item.actor_id }} · {{ item.created_at|date:'d.m.Y H:i' }} МСК</div>{% endfor %}
+  {% for item in decisions %}<div class="variant">{{ item.company }} · {{ item.get_reason_display }} {{ item.explanation }} · {{ item.closed_at|date:'d.m.Y H:i' }} МСК · сотрудник № {{ item.actor_id|default:'—' }}</div>{% endfor %}
+</section>
 {% endblock %}
