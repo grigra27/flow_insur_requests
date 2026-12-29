@@ -87,6 +87,20 @@ class MailJournalTests(TestCase):
         self.client.force_login(self.actor)
         self.assertNotContains(self.client.get(reverse('summaries:analytics')), self.url)
 
+    def test_superuser_in_employee_group_only_has_mail_oversight(self):
+        letter = self.make()
+        self.actor.is_staff = self.actor.is_superuser = True
+        self.actor.save(update_fields=['is_staff', 'is_superuser'])
+        self.client.force_login(self.actor)
+        self.assertContains(self.client.get(reverse('summaries:analytics')), self.url)
+        self.assertContains(self.client.get(self.url), self.detail(letter))
+        self.assertEqual(self.client.get(self.detail(letter)).status_code, 200)
+        self.assertEqual(self.client.get(reverse('summaries:analytics_managers')).status_code, 403)
+        self.actor.is_superuser = False
+        self.actor.save(update_fields=['is_superuser'])
+        self.assertEqual(self.client.get(self.url).status_code, 403)
+        self.assertNotContains(self.client.get(reverse('summaries:analytics')), self.url)
+
     def test_private_edits_external_marks_and_previews_are_excluded(self):
         SavedEdit.objects.create(actor_id=self.actor.pk, origin_id=self.requests[0].pk, item_ids=[],
                                  fields={'subject': 'Секретный текст'})

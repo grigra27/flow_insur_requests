@@ -83,3 +83,12 @@ def has_user_access(user):
         user.groups.filter(name='Администраторы').exists() or 
         user.groups.filter(name='Пользователи').exists()
     )
+
+
+def can_view_mail_analytics(user, *, admin_group=None):
+    """Mail oversight is available to administrators and active app superusers."""
+    if not getattr(user, 'is_authenticated', False) or not getattr(user, 'is_active', False):
+        return False
+    if admin_group is None:
+        admin_group = has_admin_access(user)
+    return bool(admin_group or (getattr(user, 'is_superuser', False) and has_user_access(user)))
