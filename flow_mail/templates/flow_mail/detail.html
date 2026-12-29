@@ -1,5 +1,5 @@
 {% extends 'flow_mail/base.html' %}
-{% load flow_mail_labels static %}
+{% load flow_mail_labels static flow_mail_ui %}
 {% block mail_heading %}{% if group.confirmed_at %}Результаты отправки{% else %}Итоговая проверка{% endif %}{% endblock %}
 {% block mail_mode %}
   {% if invalid_recipients and group.preview.owner_review and owner and group.state == 'draft' and not expired %}<div class="mode"><i class="bi bi-eye" aria-hidden="true"></i><span><b>Отправка отключена.</b> Адрес .invalid подходит только для просмотра. Укажите рабочий адрес вручную.</span></div>
@@ -13,9 +13,9 @@
 <div class="split review">
   <div>
     {% for letter in letters %}
-    <section class="sheet letter">
+    <section class="sheet letter" id="letter-{{ letter.pk }}">
       <div class="message-title">
-        <h2>{{ letter.company_name }}</h2>
+        <h2>{% mail_logo letter.company_name %} {{ letter.company_name }}</h2>
         <span class="state {{ letter.state }}">{% if expired %}Срок истёк{% else %}{{ letter.get_state_display }}{% endif %}</span>
       </div>
       {% with m=letter.content.manifest %}
@@ -26,7 +26,7 @@
         </div>
         {% if letter.content.override_reason %}
           <div class="muted">Основание разовой адресации · {{ letter.content.override_reason }}</div>
-          {% if not owner_only %}<div class="muted">По правилу · {{ letter.content.original_to|join:', '|default:'нет' }} / {{ letter.content.original_cc|join:', '|default:'нет' }}</div>{% endif %}
+          {% if not review_required %}<div class="muted">По правилу · {{ letter.content.original_to|join:', '|default:'нет' }} / {{ letter.content.original_cc|join:', '|default:'нет' }}</div>{% endif %}
         {% endif %}
         {% if letter.content.reason_code %}<div class="muted">Основание · {{ letter.content.reason_code|mail_status }} {{ letter.content.reason_text }}</div>{% endif %}
         {% if letter.state == 'unknown' %}<div class="alert alert-warning">Результат неизвестен. Обратитесь к оператору для сверки. Повтор заблокирован.</div>{% endif %}
@@ -55,7 +55,13 @@
         {% for item in letter.items.all %}<div>Объект № {{ item.position }} · {{ item.terms_revision }}</div>{% endfor %}
       </details>
       {% if letter.state == 'queued' and owner %}<form method="post" action="{% url 'flow_mail:cancel' group.pk letter.pk %}">{% csrf_token %}<button class="btn btn-outline-danger btn-sm" name="action" value="cancel">Отменить до начала передачи</button></form>{% endif %}
-      {% if letter.state == 'failed' or letter.state == 'partial' %}<a href="{% url 'flow_mail:retry' letter.items.first.request_id letter.pk %}">Проверить повтор отклонённым адресатам</a>{% endif %}
+      {% if letter.state == 'failed' or letter.state == 'partial' %}
+        <div class="retry-note">
+          <strong>Повтор после отказа</strong>
+          <p>Проверьте, кому сервер отказал. При повторе уже принятые адреса исключаются, текст и файлы остаются прежними.</p>
+          <a href="{% url 'flow_mail:retry' letter.items.first.request_id letter.pk %}">Проверить повтор отклонённым адресатам</a>
+        </div>
+      {% endif %}
       {% if letter.state == 'failed' and letter.purpose == 'quote' %}<div><a href="{% url 'flow_mail:editor' letter.items.first.request_id %}?mode={% if group.mode == 'batch_common' %}batch_common{% else %}single{% endif %}">Исправить адрес или проверить новую версию</a></div>{% endif %}
     </section>
     {% endfor %}
@@ -93,10 +99,10 @@
       {% csrf_token %}<input type="hidden" name="proof" value="{{ proof }}">
       <div class="muted"><i class="bi bi-clock" aria-hidden="true"></i> Просмотр действует до {{ group.expires_at|date:'d.m.Y H:i:s' }} МСК</div>
       {% if sending and not invalid_recipients %}
-        {% if owner_only %}
+        {% if review_required %}
           {% for letter in letters %}
           <div class="recipient">
-            <strong>{{ letter.company_name }}</strong>
+            <strong>{% mail_logo letter.company_name %} {{ letter.company_name }}</strong>
             <div>Кому · {{ letter.content.manifest.to|join:', ' }}</div>
             {% if letter.content.manifest.cc %}<div>Копия · {{ letter.content.manifest.cc|join:', ' }}</div>{% endif %}
           </div>

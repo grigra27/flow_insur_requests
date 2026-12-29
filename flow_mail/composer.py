@@ -379,6 +379,7 @@ def prepare(ctx, user, post, files):
     if ctx.get('editor_id'):
         group.preview['editor_id'] = str(ctx['editor_id'])
     if manual_recipient(user):
+        # Keep the existing signed preview key, including for current staff.
         group.preview['owner_review'] = user.pk
     group.revision = preview['revision']
     with transaction.atomic():

@@ -31,7 +31,7 @@ from .client import MailError
 from .models import Decision, Dispatch, ExternalMark, Item, Letter, SavedEdit
 from .policy import (
     Invalid, allowed, authorize, can_send, check_members, client, digest, fetch, manual_recipient,
-    object_allowed, ready, snapshot,
+    object_allowed, ready, review_required, snapshot,
 )
 
 
@@ -151,7 +151,7 @@ def editor(request, pk, previous_id=None):
                 mode = 'batch_common'
             except (Invalid, PermissionDenied):
                 pass
-    base = dict(origin=origin, mode=mode, kind=kind, previous=previous, owner_only=settings.FLOW_MAIL_OWNER_ONLY,
+    base = dict(origin=origin, mode=mode, kind=kind, previous=previous, review_required=review_required(),
                 manual_recipient=manual_recipient(request.user) and not previous, sending=can_send(request.user),
                 reasons=composer.RESEND_REASONS, kinds=dict(Letter.KINDS), heading=dict(Letter.KINDS).get(kind))
     saved = None
@@ -241,7 +241,7 @@ def _render_detail(request, pk, *, status=200):
         etag=digest([(letter.state, letter.change_seq) for letter in letters]),
         proof=dispatch.approval_id(group), volume=digest(group.preview['totals']),
         author=User.objects.filter(pk=group.actor_id).first(), owner=group.actor_id == request.user.pk,
-        origin=origin, expired=expired, edit_url=edit_url, owner_only=settings.FLOW_MAIL_OWNER_ONLY,
+        origin=origin, expired=expired, edit_url=edit_url, review_required=review_required(),
         invalid_recipients=invalid_recipients,
         sending=not expired and not invalid_recipients and dispatch.eligible(group, request.user),
         watching=any(letter.state in ledger.ACTIVE for letter in letters),
@@ -303,7 +303,7 @@ def history(request, pk):
     edits = [edit for edit in edits if edit.item_ids and set(edit.item_ids) <= visible_ids]
     return render(request, 'flow_mail/history.html', dict(
         origin=origin, letters=visible, edits=edits, card=card(request.user, origin),
-        owner_only=settings.FLOW_MAIL_OWNER_ONLY, sending=can_send(request.user),
+        review_required=review_required(), sending=can_send(request.user),
         marks=ExternalMark.objects.filter(request_id=pk).order_by('-created_at'),
         decisions=Decision.objects.filter(request_id=pk, closed_at__isnull=False).select_related('company'),
     ))

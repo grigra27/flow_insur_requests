@@ -41,6 +41,8 @@ MAIN_NAV_ITEMS = [
             'analytics_insurance_company_card',
             'analytics_tariffs',
             'analytics_tariff_group',
+            'analytics_mail',
+            'analytics_mail_detail',
             'analytics_managers',
             'analytics_manager_detail',
             'analytics_parser_edits',
@@ -67,6 +69,8 @@ MAIN_NAV_ITEMS = [
             'analytics_insurance_company_card',
             'analytics_tariffs',
             'analytics_tariff_group',
+            'analytics_mail',
+            'analytics_mail_detail',
             'analytics_managers',
             'analytics_manager_detail',
             'analytics_parser_edits',
@@ -77,6 +81,7 @@ MAIN_NAV_ITEMS = [
             ('Страховые компании', 'summaries:analytics_insurance_companies'),
             ('Тарифы', 'summaries:analytics_tariffs'),
             ('Сотрудники', 'summaries:analytics_managers'),
+            ('Письма', 'summaries:analytics_mail'),
             ('Служебное: качество распознавания', 'summaries:analytics_parser_edits'),
         ],
     },
@@ -119,6 +124,7 @@ SECTION_CONFIG = {
             ('Страховые компании', 'summaries:analytics_insurance_companies'),
             ('Тарифы', 'summaries:analytics_tariffs'),
             ('Сотрудники', 'summaries:analytics_managers'),
+            ('Письма', 'summaries:analytics_mail'),
             ('Служебное: распознавание', 'summaries:analytics_parser_edits'),
         ],
     },
@@ -127,7 +133,7 @@ SECTION_CONFIG = {
 
 # Пункты меню, скрытые от не-администраторов. Раздел «Аналитика» виден всем: страница «Сотрудники»
 # остаётся в меню, но сама закрыта декоратором admin_required и показывает «Доступ запрещен».
-ADMIN_ONLY_ROUTES = set()
+ADMIN_ONLY_ROUTES = {'summaries:analytics_mail'}
 
 
 SUPERUSER_ONLY_ROUTES = set()
@@ -142,6 +148,8 @@ SECTION_ROUTE_OVERRIDES = {
     ('summaries', 'analytics_insurance_company_card'): 'analytics',
     ('summaries', 'analytics_tariffs'): 'analytics',
     ('summaries', 'analytics_tariff_group'): 'analytics',
+    ('summaries', 'analytics_mail'): 'analytics',
+    ('summaries', 'analytics_mail_detail'): 'analytics',
     ('summaries', 'analytics_managers'): 'analytics',
     ('summaries', 'analytics_manager_detail'): 'analytics',
     ('summaries', 'analytics_parser_edits'): 'analytics',
@@ -175,6 +183,8 @@ PAGE_LABELS = {
     ('summaries', 'analytics_insurance_company_card'): 'Карточка страховой компании',
     ('summaries', 'analytics_tariffs'): 'Тарифы',
     ('summaries', 'analytics_tariff_group'): 'Тарифы по марке',
+    ('summaries', 'analytics_mail'): 'Письма',
+    ('summaries', 'analytics_mail_detail'): 'Карточка письма',
     ('summaries', 'analytics_managers'): 'Аналитика по сотрудникам',
     ('summaries', 'analytics_manager_detail'): 'Досье сотрудника',
     ('summaries', 'analytics_parser_edits'): 'Служебное: качество распознавания',
@@ -260,6 +270,15 @@ BREADCRUMB_TEMPLATES = {
         ('Тарифы', 'summaries:analytics_tariffs'),
         ('Марка', None),
     ],
+    ('summaries', 'analytics_mail'): [
+        ('Аналитика', 'summaries:analytics'),
+        ('Письма', None),
+    ],
+    ('summaries', 'analytics_mail_detail'): [
+        ('Аналитика', 'summaries:analytics'),
+        ('Письма', 'summaries:analytics_mail'),
+        ('Карточка письма', None),
+    ],
     ('summaries', 'analytics_managers'): [
         ('Аналитика', 'summaries:analytics'),
         ('Сотрудники', None),
@@ -302,6 +321,8 @@ LAYOUT_MODE_BY_PAGE = {
     ('summaries', 'analytics_insurance_company_card'): 'wide',
     ('summaries', 'analytics_tariffs'): 'wide',
     ('summaries', 'analytics_tariff_group'): 'wide',
+    ('summaries', 'analytics_mail'): 'wide',
+    ('summaries', 'analytics_mail_detail'): 'wide',
     ('summaries', 'analytics_managers'): 'wide',
     ('summaries', 'analytics_manager_detail'): 'wide',
     ('summaries', 'analytics_parser_edits'): 'wide',

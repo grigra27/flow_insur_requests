@@ -103,6 +103,14 @@
         <div class="an-tile__text">Объёмы загрузок, скорость закрытия сделок и backlog по каждому сотруднику.</div>
         <div class="an-tile__actions"><a href="{% url 'summaries:analytics_managers' %}" class="btn btn-outline-primary btn-sm">Открыть</a></div>
     </div>
+    {% if can_view_mail %}
+    <div class="an-tile">
+        <span class="an-tile__icon"><i class="bi bi-envelope-paper"></i></span>
+        <div class="an-tile__title">Письма</div>
+        <div class="an-tile__text">Кто отправил запросы страховщикам, какие адреса принял сервер и где нужна сверка.</div>
+        <div class="an-tile__actions"><a href="{% url 'summaries:analytics_mail' %}" class="btn btn-outline-primary btn-sm">Журнал писем</a></div>
+    </div>
+    {% endif %}
     <div class="an-tile an-tile--service">
         <span class="an-tile__icon"><i class="bi bi-tools"></i></span>
         <div class="an-tile__title">Служебное: качество распознавания</div>

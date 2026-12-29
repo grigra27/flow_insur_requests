@@ -1,0 +1,110 @@
+{% extends 'base.html' %}
+{% load summary_extras flow_mail_labels %}
+{% block title %}Письма · Аналитика · {{ block.super }}{% endblock %}
+{% block extra_css %}{% include 'summaries/_analytics_mail_styles.html' %}{% endblock %}
+{% block content %}
+<div class="an-page am">
+    <header class="an-head">
+        <div class="an-head__main">
+            <h1 class="an-title">Письма страховщикам</h1>
+            <p class="an-sub">Все подтверждённые отправки из ЗС. Черновики и ручные отметки о внешних письмах сюда не входят.</p>
+        </div>
+        <a href="{% qs_replace %}" class="an-btn"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Обновить</a>
+    </header>
+    <form class="an-filters" method="get">
+        <div class="am-periods">
+            <span>Подтверждено, МСК</span>
+            <a href="{% qs_replace start_date=today end_date=today page='' %}">Сегодня</a>
+            <a href="{% qs_replace start_date=week end_date=today page='' %}">7 дней</a>
+            <a href="{% qs_replace start_date=month end_date=today page='' %}">30 дней</a>
+            <a href="{% qs_replace start_date='' end_date='' page='' %}">Всё время</a>
+        </div>
+        <div class="an-field an-field--dates">
+            <label for="mail-start">С</label>
+            <input class="form-control" type="date" name="start_date" id="mail-start" value="{{ form.start_date.value|default:'' }}">
+        </div>
+        <div class="an-field an-field--dates">
+            <label for="mail-end">По</label>
+            <input class="form-control" type="date" name="end_date" id="mail-end" value="{{ form.end_date.value|default:'' }}">
+        </div>
+        <div class="an-field">{{ form.actor.label_tag }}{{ form.actor }}</div>
+        <div class="an-field">{{ form.company.label_tag }}{{ form.company }}</div>
+        <div class="an-field">{{ form.kind.label_tag }}{{ form.kind }}</div>
+        <div class="an-field an-field--search">
+            <label for="mail-q">Поиск</label>
+            <input class="form-control" id="mail-q" name="q" type="search" maxlength="100"
+                   placeholder="№ заявки, ДФА или код ZS" value="{{ form.q.value|default:'' }}">
+        </div>
+        {% if status %}<input type="hidden" name="status" value="{{ status }}">{% endif %}
+        <div class="an-filters__actions">
+            <button class="btn btn-primary btn-sm" type="submit">Показать</button>
+            <a class="an-btn" href="{% url 'summaries:analytics_mail' %}">Сбросить</a>
+        </div>
+        {% if form.errors %}
+        <div class="alert alert-warning w-100 mb-0" role="alert">
+            {% for field in form %}{% if field.errors %}{{ field.label }} · {{ field.errors|join:', ' }}{% endif %}{% endfor %}
+            {{ form.non_field_errors|join:', ' }}
+        </div>
+        {% endif %}
+    </form>
+    <nav class="an-kpis" aria-label="Фильтр по результату">
+        {% for key,label,amount in tiles %}
+        <a class="an-kpi" href="{% qs_replace status=key page='' %}" {% if status == key %}aria-current="page"{% endif %}>
+            <div class="an-kpi__label">{{ label }}</div>
+            <div class="an-kpi__value">{{ amount }}</div>
+        </a>
+        {% endfor %}
+    </nav>
+    <section class="card">
+        <div class="card-header d-flex align-items-center justify-content-between flex-wrap gap-2">
+            <h2>Журнал · {{ page.paginator.count|mail_count }}</h2>
+            <small>Приём сервером SMTP не подтверждает доставку во входящие.</small>
+        </div>
+        {% if rows %}
+        <div class="table-responsive">
+            <table class="table">
+                <thead><tr>
+                    <th scope="col">Подтверждено</th><th scope="col">Сотрудник</th><th scope="col">Компания</th>
+                    <th scope="col">Тема и получатели</th><th scope="col">Заявка</th><th scope="col">Результат</th>
+                </tr></thead>
+                <tbody>
+                    {% for row in rows %}
+                    <tr>
+                        <td>{{ row.confirmed|date:"d.m.Y" }}<div class="am-note">{{ row.confirmed|date:"H:i:s" }}</div></td>
+                        <td>{{ row.actor }}<div class="am-note">{{ row.kind }}</div></td>
+                        <td>{{ row.company|insurer:'sm' }}</td>
+                        <td class="am-letter">
+                            <a href="{% url 'summaries:analytics_mail_detail' row.id %}{% qs_replace %}">{{ row.subject|default:'Открыть письмо' }}</a>
+                            <div class="am-note">{{ row.recipients.0 }}{% if row.recipients|length > 1 %} и ещё {{ row.recipients|length|add:'-1' }}{% endif %}</div>
+                        </td>
+                        <td>
+                            {% for source in row.requests|slice:":2" %}
+                            <div><a href="{% url 'insurance_requests:request_detail' source.pk %}" title="{{ source.get_display_name }}">№ {{ source.pk }}</a></div>
+                            {% endfor %}
+                            {% if row.requests|length > 2 %}<div class="am-note">ещё {{ row.requests|length|add:'-2' }}</div>{% endif %}
+                        </td>
+                        <td>
+                            <span class="am-badge" data-state="{{ row.state }}">{{ row.status }}</span>
+                            {% if row.issue or row.problem %}<div class="am-note am-warning">{{ row.problem|default:row.issue|mail_issue }}</div>{% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% if page.has_other_pages %}
+        <nav class="card-body d-flex flex-wrap align-items-center gap-3" aria-label="Страницы журнала">
+            {% if page.has_previous %}<a class="an-btn" href="{% qs_replace page=page.previous_page_number %}">Назад</a>{% endif %}
+            <span>Страница {{ page.number }} из {{ page.paginator.num_pages }}</span>
+            {% if page.has_next %}<a class="an-btn" href="{% qs_replace page=page.next_page_number %}">Далее</a>{% endif %}
+        </nav>
+        {% endif %}
+        {% else %}
+        <div class="card-body text-center py-5">
+            {% if request.GET %}По этим условиям писем нет. <a href="{% url 'summaries:analytics_mail' %}">Показать все письма</a>
+            {% else %}Журнал пока пуст. Здесь появятся письма после подтверждения отправки сотрудником.{% endif %}
+        </div>
+        {% endif %}
+    </section>
+</div>
+{% endblock %}

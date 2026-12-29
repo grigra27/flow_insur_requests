@@ -16,7 +16,7 @@ from .ledger import ACTIVE, SUCCESS, History, basis, observe, reminder_check, sy
 from .models import Dispatch, Item, Letter
 from .policy import (
     Invalid, can_send, changed_labels, check_members, client, digest, fetch, mapping,
-    mappings, ready, revision, snapshot, snapshots,
+    mappings, ready, review_required, revision, snapshot, snapshots,
 )
 
 
@@ -63,11 +63,11 @@ def validate_current(group, user):
 
 def eligible(group, user):
     return (group.actor_id == user.pk and can_send(user)
-            and (not settings.FLOW_MAIL_OWNER_ONLY or group.preview.get('owner_review') == user.pk))
+            and (not review_required() or group.preview.get('owner_review') == user.pk))
 
 
 def invalid_recipients(letters):
-    return settings.FLOW_MAIL_OWNER_ONLY and any(
+    return review_required() and any(
         address.casefold().rstrip('.').endswith(('.invalid', '@invalid'))
         for letter in letters for address in letter.content['to'] + letter.content['cc']
     )
@@ -83,7 +83,7 @@ def confirm(group_id, user, approval, volume=None, *, recipients=None):
             raise PermissionDenied
         if approval != approval_id(group):
             raise Invalid('Просмотр не совпал с выбранной редакцией.')
-        if settings.FLOW_MAIL_OWNER_ONLY:
+        if review_required():
             if recipients != approval:
                 raise Invalid('Проверьте и подтвердите адреса для реальной отправки.')
             if invalid_recipients(group.letters.all()):
@@ -174,7 +174,7 @@ def cancel(group, user, operation_id=None):
 @transaction.atomic
 def operation_allowed(operation_id, actor_id):
     """A read-only permission check just before the dedicated worker hands off to SMTP."""
-    if not settings.FLOW_MAIL_OWNER_ONLY or actor_id != settings.FLOW_MAIL_OWNER_ID:
+    if not review_required() or type(actor_id) is not int or not 0 < actor_id < 2**63:
         return False
     actor = User.objects.filter(pk=actor_id, is_active=True).first()
     if not actor or not can_send(actor):

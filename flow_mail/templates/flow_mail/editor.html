@@ -1,7 +1,8 @@
 {% extends 'flow_mail/base.html' %}
-{% load static %}
+{% load static flow_mail_ui %}
 {% block mail_heading %}{% if kind == 'quote' %}Подготовка писем{% elif kind == 'retry' %}Повтор после отказа{% elif kind == 'resend' %}Повторная отправка{% else %}{{ heading }}{% endif %}{% endblock %}
 {% block mail_content %}
+{% mail_actions origin kind mode %}
 {% if not previous and kind != 'reminder' and origin.item_count > 1 %}
 <nav class="fm-actions modes" aria-label="Способ отправки">
   <a href="?kind={{ kind }}&amp;mode=single"{% if mode == 'single' %} aria-current="page"{% endif %}>Только эта заявка</a>
@@ -44,7 +45,11 @@
           {% if mode == 'batch_separate' %}<h3 class="variant">Объект № {{ text.sources.0.item_no }} · {{ text.sources.0.object_display_name }}</h3>{% endif %}
           {% if not text.sources.0.email_body and not previous and kind != 'reminder' %}<div class="muted">Предложен стандартный текст из данных заявки.</div>{% endif %}
           <label>Тема<input class="form-control" name="subject_{{ text.key }}" value="{{ text.subject }}" maxlength="255" {% if previous %}readonly{% endif %}></label>
-          <label>Текст письма<textarea class="form-control" name="body_{{ text.key }}" rows="10" maxlength="50000" {% if previous %}readonly{% endif %}>{{ text.body }}</textarea></label>
+          <div class="body-caption">
+            <label for="body-{{ text.key }}">Текст письма</label>
+            <button hidden class="text-action" type="button" data-expand="body-{{ text.key }}" aria-controls="body-{{ text.key }}" aria-expanded="false">Развернуть текст</button>
+          </div>
+          <textarea class="form-control letter-text" id="body-{{ text.key }}" name="body_{{ text.key }}" rows="19" maxlength="50000" {% if previous %}readonly{% endif %}>{{ text.body }}</textarea>
         {% endfor %}
         {% if kind == 'resend' %}
           <label>Причина повтора<select class="form-select" name="reason" required>
@@ -86,7 +91,8 @@
     <div class="selection sheet" id="mail-recipients" tabindex="-1">
       <h2><i class="bi bi-people" aria-hidden="true"></i> Получатели <span id="chosen-total"></span></h2>
       <div class="muted">
-        {% if previous %}Повтор доступен только для отклонённых адресатов.
+        {% if rows|all_blocked %}Для этого действия нет доступных компаний. Причина указана под названием каждой СК.
+        {% elif previous %}Повтор доступен только для отклонённых адресатов.
         {% elif manual_recipient %}Выберите СК и введите адреса вручную. Для каждой укажите основание. Адресная книга не изменится.
         {% else %}Каждая СК получит отдельное письмо. Разовые изменения адресов не попадут в адресную книгу.{% endif %}
       </div>

@@ -24,7 +24,7 @@ from pathlib import Path
 
 from .models import InsuranceSummary, InsuranceOffer, SummaryCompanyStatus, SummaryTemplate
 from insurance_requests.models import InsuranceRequest
-from insurance_requests.decorators import admin_required, user_required
+from insurance_requests.decorators import admin_required, has_admin_access, user_required
 from insurance_requests.request_kinds import request_dfa_search, request_kind_filter
 from .forms import (
     OfferForm, SummaryForm, AddOfferToSummaryForm, DealListFilterForm, TERRITORY_REQUIRED_MESSAGE,
@@ -3098,6 +3098,7 @@ def analytics_placeholder(request):
             ('30', '30 дней'), ('90', '90 дней'), ('180', '180 дней'), ('365', '365 дней'), ('all', 'Всё время'),
         ],
     }
+    context['can_view_mail'] = has_admin_access(request.user)
     return render(request, 'summaries/analytics_placeholder.html', context)
 
 

@@ -477,6 +477,8 @@ FLOW_MAIL_SEND_ENABLED = config('FLOW_MAIL_SEND_ENABLED', default=False, cast=bo
 # A live deployment must explicitly leave the restricted rollout to allow all staff.
 FLOW_MAIL_OWNER_ONLY = config('FLOW_MAIL_OWNER_ONLY', default=FLOW_MAIL_SEND_ENABLED, cast=bool)
 FLOW_MAIL_OWNER_ID = config('FLOW_MAIL_OWNER_ID', default=0, cast=int)
+# The sender group and the obligation to verify recipients are independent.
+FLOW_MAIL_REVIEW_REQUIRED = config('FLOW_MAIL_REVIEW_REQUIRED', default=True, cast=bool)
 FLOW_MAIL_API_URL = config('FLOW_MAIL_API_URL', default='')
 FLOW_MAIL_API_TOKEN = config('FLOW_MAIL_API_TOKEN', default='')
 FLOW_MAIL_CHECK_TOKEN = config('FLOW_MAIL_CHECK_TOKEN', default='')

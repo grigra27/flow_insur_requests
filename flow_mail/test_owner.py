@@ -127,3 +127,55 @@ class OwnerPilotTests(WorkflowFixture):
         self.assertEqual((self.source.status,self.source.email_body), ('email_generated', 'Новая редакция'))
         self.assertEqual(SavedEdit.objects.order_by('-saved_at').first().fields['body_' + str(p)], 'Из другой вкладки')
         self.assertFalse(self.api.confirmed)
+
+
+class StaffReviewTests(WorkflowFixture):
+    def setUp(self):
+        super().setUp()
+        config = self.settings(FLOW_MAIL_OWNER_ONLY=False, FLOW_MAIL_REVIEW_REQUIRED=True,
+                               FLOW_MAIL_OWNER_ID=self.user.pk + 100)
+        config.enable()
+        self.addCleanup(config.disable)
+
+    def review(self, target='selected@example.test'):
+        ctx, data = self.draft()
+        v = ctx['rows'][0]['variants'][0]
+        self.assertEqual((v['to'], v['cc']), ('', ''))
+        data['to_' + v['key']] = target
+        data['override_' + v['key']] = 'Проверка сотрудником'
+        response = self.client.post(self.path('editor'), data.dict())
+        self.assertEqual(response.status_code, 302)
+        group = Dispatch.objects.get()
+        proof = dispatch.approval_id(group)
+        return group, {'action': 'confirm', 'proof': proof, 'approve_recipients': proof}
+
+    def test_employee_approval_and_permission_recheck(self):
+        group, data = self.review()
+        view = self.client.get(self.path('detail', group.pk))
+        self.assertContains(view, 'name="approve_recipients"')
+        action = self.path('action', group.pk)
+        self.assertEqual(self.client.post(action, dict(data, approve_recipients='')).status_code, 409)
+        self.assertFalse(self.api.confirmed)
+        self.assertEqual(self.client.post(action, data).status_code, 302)
+        self.assertEqual(len(self.api.confirmed), 1)
+        key = group.letters.get().pk
+        self.assertTrue(dispatch.operation_allowed(key, self.user.pk))
+        self.assertFalse(dispatch.operation_allowed(key, self.user.pk+1))
+        self.user.groups.clear()
+        self.assertFalse(dispatch.operation_allowed(key, self.user.pk))
+
+    def test_unreviewed_preview_not_sendable_after_staff_rollout(self):
+        with self.settings(FLOW_MAIL_OWNER_ONLY=True):
+            group = self.prepare()
+        self.assertFalse(dispatch.eligible(group, self.user))
+        self.assertNotContains(self.client.get(self.path('detail', group.pk)), 'value="confirm"')
+        proof = dispatch.approval_id(group)
+        with self.assertRaises(PermissionDenied):
+            dispatch.confirm(group.pk, self.user, proof, recipients=proof)
+        self.assertFalse(self.api.confirmed)
+
+    def test_preview_only_address_does_not_escape(self):
+        group, data = self.review('review@example.invalid')
+        self.assertNotContains(self.client.get(self.path('detail', group.pk)), 'value="confirm"')
+        self.assertEqual(self.client.post(self.path('action', group.pk), data).status_code, 409)
+        self.assertFalse(self.api.confirmed)

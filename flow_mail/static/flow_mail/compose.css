@@ -205,3 +205,107 @@
   .fm .count-link i { display: none; }
   .fm .approval-actions .btn { font-size: .93rem; }
 }
+
+/* Action choice and eligibility help are shared by composition and history. */
+.fm .letter-actions {
+  padding: .5rem .65rem .65rem;
+  margin-bottom: 1rem;
+  background: #fff;
+  border: 1px solid #dfe6ec;
+  border-radius: 15px;
+  box-shadow: 0 1px 2px #1018280a;
+}
+.fm .letter-kinds { display: flex; align-items: stretch; flex-wrap: wrap; gap: .22rem; }
+.fm .letter-kinds > a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .47rem;
+  flex: 1 1 auto;
+  padding: .56rem .72rem;
+  color: #43546b;
+  font-size: .9rem;
+  font-weight: 600;
+  text-decoration: none;
+  border-radius: 10px;
+}
+.fm .letter-kinds a[href]:hover { color: #075e59; background: #ecf7f6; }
+.fm .letter-kinds a[aria-disabled] { color: #6a798c; background: #f6f8fa; cursor: not-allowed; }
+.fm .letter-kinds a[aria-current], .fm .letter-kinds a[aria-current]:hover { color: #fff; background: var(--teal); }
+.fm .kind-help {
+  display: flex;
+  align-items: baseline;
+  gap: .4rem 1rem;
+  margin-top: .45rem;
+  padding: .55rem .48rem 0;
+  color: var(--muted);
+  font-size: .87rem;
+  border-top: 1px solid var(--line);
+}
+.fm .kind-help p { margin: 0; }
+.fm .kind-help details { margin-left: auto; flex-shrink: 0; }
+.fm .kind-help summary { display: flex; align-items: center; gap: .38rem; padding: 0; }
+.fm .kind-help summary::-webkit-details-marker { display: none; }
+.fm .kind-help summary::after {
+  content: '';
+  width: .45rem;
+  height: .45rem;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-2px) rotate(45deg);
+  margin-left: .12rem;
+}
+.fm .kind-help details[open] summary::after { transform: translateY(2px) rotate(225deg); }
+.fm .kind-help:has(details[open]) { display: block; }
+.fm .kind-help:has(details[open]) > p { display: none; }
+.fm .kind-help dl { display: grid; grid-template-columns: max-content 1fr; margin: .7rem 0 .25rem; gap: .65rem 1.25rem; }
+.fm .kind-help dt { color: var(--ink); }
+.fm .kind-help dd, .fm .retry-note p { margin: 0; }
+.fm #mail-letters, .fm .letter { scroll-margin-top: 5rem; }
+.fm #mail-letters:not(:target) .decline-guide { display: none; }
+.fm .retry-note { font-size: .9rem; margin: .7rem 0; padding: .85rem; background: #fff8e9; border-radius: 10px; }
+.fm .retry-note a { display: inline-block; margin-top: .48rem; }
+.fm .fm-logo {
+  position: relative;
+  width: 1.9rem;
+  height: 1.9rem;
+  margin-right: .25rem;
+  vertical-align: middle;
+  font-size: .92rem;
+  border-radius: .55rem;
+  overflow: hidden;
+}
+.fm .fm-logo::before { content: attr(data-letter); }
+.fm .fm-logo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #fff; }
+.fm .company-toggle { gap: .68rem; align-items: center; min-height: 3.65rem; }
+.fm .company-toggle .fm-logo { margin-right: 0; }
+.fm .company-toggle [type=checkbox] { margin-top: 0; }
+.fm .recipient strong { display: flex; align-items: center; gap: .24rem; margin-bottom: .25rem; }
+.fm .recipient .fm-logo { width: 1.45rem; height: 1.45rem; font-size: .8rem; }
+.fm .body-caption { display: flex; flex-wrap: wrap; gap: .25rem .7rem; align-items: baseline; margin: .82rem 0 0; }
+.fm .body-caption label { margin: 0; }
+.fm .body-caption .text-action { margin-left: auto; padding: 0; font-size: .82rem; }
+.fm textarea.letter-text {
+  width: 100%;
+  height: clamp(28rem, 52vh, 44rem);
+  min-height: 17rem;
+  padding: .85rem 1rem;
+  font-size: 1.03rem;
+  line-height: 1.63;
+}
+.fm .mail-fields textarea.letter-text { height: clamp(21rem, 39vh, 35rem); font-size: 1rem; }
+.fm .letter-body pre { font-size: 1rem; line-height: 1.6; }
+@media (max-width: 950px) {
+  .fm .letter-kinds { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fm .letter-kinds > a { justify-content: flex-start; font-size: .85rem; padding: .58rem .5rem; }
+  .fm .kind-help { display: block; }
+  .fm .kind-help p { margin-bottom: .45rem; }
+}
+@media (max-width: 575px) {
+  .fm .letter-kinds > a { font-size: .81rem; padding: .54rem .32rem; line-height: 1.26; }
+  .fm .kind-help { font-size: .83rem; }
+  .fm .kind-help dl { display: block; }
+  .fm .kind-help dt { margin-top: .66rem; }
+  .fm .letter-text.form-control { height: clamp(23rem, 54vh, 32rem); padding: .64rem .72rem; font-size: 1rem; }
+  .fm .mail-fields textarea.letter-text { height: clamp(19rem, 42vh, 28rem); }
+}

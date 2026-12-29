@@ -1,6 +1,8 @@
+{% load flow_mail_ui %}
 <section class="company{% if row.error %} blocked{% endif %}">
   <label class="company-toggle">
     <input type="checkbox" name="company" value="{{ row.company.pk }}" {% if not row.error %}aria-controls="company-{{ row.company.pk }}"{% endif %} {% if row.checked %}checked{% endif %} data-ready="{{ row.available|yesno:'1,0' }}" {% if row.error %}disabled{% endif %}>
+    {% mail_logo row.company %}
     <span>
       <span class="company-name">{{ row.company }}</span>
       {% if row.error %}<span class="brief">{{ row.error }}</span>
@@ -45,7 +47,11 @@
             <summary><i class="bi bi-pencil" aria-hidden="true"></i> Своя тема и текст для этой СК</summary>
             <div class="muted">Если оставить поле пустым, используем общий вариант.</div>
             <label>Своя тема<input class="form-control" name="subject_{{ v.key }}" value="{{ v.subject }}" maxlength="255"></label>
-            <label>Свой текст<textarea class="form-control" rows="5" name="body_{{ v.key }}" maxlength="50000">{{ v.body }}</textarea></label>
+            <div class="body-caption">
+              <label for="body-{{ v.key }}">Свой текст</label>
+              <button hidden class="text-action" type="button" data-expand="body-{{ v.key }}" aria-controls="body-{{ v.key }}" aria-expanded="false">Развернуть текст</button>
+            </div>
+            <textarea id="body-{{ v.key }}" class="form-control letter-text" rows="13" name="body_{{ v.key }}" maxlength="50000">{{ v.body }}</textarea>
           </details>
           <details class="extras">
             <summary><i class="bi bi-paperclip" aria-hidden="true"></i> Дополнительные файлы <span></span></summary>

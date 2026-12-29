@@ -611,6 +611,27 @@ a.app-crumbs__item:hover {
     color: #768398;
 }
 
+/* Keep the desktop menu and account control inside compact tablet widths. */
+@media (min-width: 992px) and (max-width: 1199.98px) {
+    .app-navbar .navbar-brand { margin-right: 0.6rem; }
+    .app-navbar .app-nav-links .nav-link {
+        gap: 0.3rem;
+        padding-inline: 0.5rem !important;
+    }
+    .app-navbar .navbar-collapse, .app-navbar .app-nav-right {
+        min-width: 0;
+        gap: 0.6rem;
+    }
+    .app-navbar .app-nav-cta { padding-inline: 0.75rem; }
+    .app-nav-right .dropdown, .app-user__text { min-width: 0; }
+    .app-user__ava { flex-shrink: 0; }
+    .app-user__name, .app-user__role {
+        white-space: nowrap;
+        text-overflow: ellipsis;
+        overflow: hidden;
+    }
+}
+
 @media (max-width: 991.98px) {
     .app-navbar > .container,
     .app-navbar > .container-fluid {

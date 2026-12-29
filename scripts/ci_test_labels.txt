@@ -39,6 +39,7 @@ summaries.test_analytics_company_card
 summaries.test_analytics_tariffs
 summaries.test_analytics_employees
 summaries.test_analytics_managers_access
+summaries.test_analytics_mail
 summaries.test_analytics_parser_edits
 summaries.test_analytics_post_creation
 summaries.test_deal_list

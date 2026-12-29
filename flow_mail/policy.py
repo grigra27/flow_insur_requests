@@ -47,8 +47,12 @@ def can_send(user):
     return bool(settings.FLOW_MAIL_OWNER_ID > 0 and user.pk == settings.FLOW_MAIL_OWNER_ID)
 
 
+def review_required():
+    return settings.FLOW_MAIL_OWNER_ONLY or settings.FLOW_MAIL_REVIEW_REQUIRED
+
+
 def manual_recipient(user):
-    return settings.FLOW_MAIL_OWNER_ONLY and can_send(user)
+    return review_required() and can_send(user)
 
 
 def object_allowed(user, source):

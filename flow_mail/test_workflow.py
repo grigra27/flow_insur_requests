@@ -78,7 +78,7 @@ class FakeAPI:
 
 
 @override_settings(FLOW_MAIL_ENABLED=True, FLOW_MAIL_SEND_ENABLED=True, FLOW_MAIL_CHECK_TOKEN='synthetic',
-                   RESPONSE_TEMPLATE_V2_FOR_ALL=True)
+                   FLOW_MAIL_REVIEW_REQUIRED=False, RESPONSE_TEMPLATE_V2_FOR_ALL=True)
 class WorkflowFixture(TestCase):
     @classmethod
     def setUpTestData(cls):

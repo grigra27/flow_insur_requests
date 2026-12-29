@@ -1,5 +1,28 @@
 (() => {
  const form=document.getElementById('mail-editor');
+ // Grow the original textarea in place, preserving its form value and selection.
+ const expanded=new Set();
+ const fit=field=>{
+   field.style.height='auto';
+   field.style.height=(field.scrollHeight+field.offsetHeight-field.clientHeight)+'px';
+ };
+ form.querySelectorAll('button[data-expand]').forEach(button=>{
+   const field=document.getElementById(button.dataset.expand);
+   button.hidden=false;
+   button.addEventListener('click',()=>{
+     if(expanded.has(field)){
+       expanded.delete(field);
+       field.style.removeProperty('height');
+     }else{
+       expanded.add(field);
+       fit(field);
+     }
+     button.setAttribute('aria-expanded',String(expanded.has(field)));
+     button.textContent=expanded.has(field)?'Свернуть текст':'Развернуть текст';
+   });
+   field.addEventListener('input',()=>{if(expanded.has(field))fit(field)});
+ });
+ window.addEventListener('resize',()=>expanded.forEach(field=>{if(field.offsetWidth)fit(field)}));
  const choices=Array.from(form.querySelectorAll('input[name="company"]:enabled'));
  const search=form.querySelector('#mail-search');
  const companies=Array.from(form.querySelectorAll('.company'));
