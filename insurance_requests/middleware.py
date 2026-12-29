@@ -51,6 +51,7 @@ class AuthenticationMiddleware:
         """
         # Только служебные представления со своей обязательной Bearer-аутентификацией.
         service_paths = (
+            r'/internal/mail/v1/reminders/[0-9a-f-]{36}/check',
             r'/internal/flow/v1/(?:exchange|summaries/search)/',
             r'/internal/flow/v1/summaries/[0-9]+/',
             r'/internal/flow/v1/summaries/[0-9]+/link-operations/[0-9a-f-]{36}/reserve/',

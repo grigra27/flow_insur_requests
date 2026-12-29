@@ -37,6 +37,7 @@ INSTALLED_APPS = [
     'insurance_requests',
     'summaries',
     'backup',
+    'flow_mail',
 ]
 
 MIDDLEWARE = [
@@ -434,6 +435,9 @@ DJANGO_EASY_AUDIT_UNREGISTERED_CLASSES_EXTRA = [
     # Дневной агрегат, который сам строится из журналов easy-audit.
     'summaries.UserDailyActivity',
     'summaries.PolicyHandoffCode',
+    # The request-scoped journal owns this data. Never copy snapshots into easy-audit.
+    'flow_mail.Dispatch', 'flow_mail.Letter', 'flow_mail.Item', 'flow_mail.SavedEdit',
+    'flow_mail.Decision', 'flow_mail.ExternalMark', 'flow_mail.UploadBatch',
 ]
 
 # Не пишем RequestEvent на статику, healthcheck и landing-health,
@@ -445,6 +449,7 @@ DJANGO_EASY_AUDIT_UNREGISTERED_URLS_EXTRA = [
     r'^/landing/health/',
     r'^/admin/jsi18n/',
     r'^/internal/flow/v1/',
+    r'^/internal/mail/v1/', r'^/flow-mail/',
     r'^/favicon\.ico$',
 ]
 
@@ -465,3 +470,16 @@ FLOW_POLIS_BASE_URL = config('FLOW_POLIS_BASE_URL', default='https://polis.insfl
 FLOW_HANDOFF_GROUP = config('FLOW_HANDOFF_GROUP', default='')
 
 FLOW_SEIZED_LINK_ENABLED = config('FLOW_SEIZED_LINK_ENABLED', default=False, cast=bool)
+
+# Insurer mail. Both switches are opt-in. The ledger remains available for reconciliation.
+FLOW_MAIL_ENABLED = config('FLOW_MAIL_ENABLED', default=False, cast=bool)
+FLOW_MAIL_SEND_ENABLED = config('FLOW_MAIL_SEND_ENABLED', default=False, cast=bool)
+FLOW_MAIL_API_URL = config('FLOW_MAIL_API_URL', default='')
+FLOW_MAIL_API_TOKEN = config('FLOW_MAIL_API_TOKEN', default='')
+FLOW_MAIL_CHECK_TOKEN = config('FLOW_MAIL_CHECK_TOKEN', default='')
+FLOW_MAIL_EXECUTOR = config('FLOW_MAIL_EXECUTOR', default='polis')
+FLOW_MAIL_EXECUTORS = {}
+FLOW_MAIL_SCOPE_TOKENS = {
+    scope: config('FLOW_MAIL_' + scope.upper() + '_TOKEN', default='')
+    for scope in ('resolve', 'upload', 'prepare', 'confirm', 'read', 'cancel')
+}

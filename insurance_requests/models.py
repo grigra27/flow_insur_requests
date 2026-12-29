@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.db import models
 from django.core.validators import MinValueValidator
 from django.contrib.auth.models import User
@@ -1136,10 +1137,12 @@ class InsuranceRequest(models.Model):
     
     def can_create_summary(self) -> bool:
         """Проверяет, можно ли создать свод для этой заявки"""
-        return (
-            self.status in ['emails_sent'] and
-            not hasattr(self, 'summary')
-        )
+        if self.status != 'emails_sent' or hasattr(self, 'summary'):
+            return False
+        if settings.FLOW_MAIL_ENABLED:
+            from flow_mail.ledger import has_current_request
+            return has_current_request(self)
+        return True
     
     def get_summary_status(self) -> str:
         """Возвращает статус свода или информацию о его отсутствии"""

@@ -134,6 +134,7 @@ SUPERUSER_ONLY_ROUTES = set()
 
 
 SECTION_ROUTE_OVERRIDES = {
+    **{('flow_mail', page): 'insurance_requests' for page in ('editor', 'retry', 'history', 'detail', 'action')},
     ('summaries', 'deal_list'): 'deals',
     ('summaries', 'deal_summary'): 'deals',
     ('summaries', 'analytics'): 'analytics',
@@ -149,6 +150,11 @@ SECTION_ROUTE_OVERRIDES = {
 
 
 PAGE_LABELS = {
+    ('flow_mail', 'editor'): 'Письма страховщикам',
+    ('flow_mail', 'retry'): 'Повторная отправка',
+    ('flow_mail', 'history'): 'История отправок',
+    ('flow_mail', 'detail'): 'Проверка и отправка',
+    ('flow_mail', 'action'): 'Состояние отправки',
     ('insurance_requests', 'request_list'): 'Список заявок',
     ('insurance_requests', 'upload_excel'): 'Загрузить заявку',
     ('insurance_requests', 'upload_excel_v2'): 'Загрузить заявку',

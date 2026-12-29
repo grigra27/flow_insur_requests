@@ -2,6 +2,9 @@
 Представления для работы со страховыми заявками
 """
 from django.shortcuts import render, redirect, get_object_or_404
+from django.conf import settings
+from flow_mail import ledger as mail_ledger, policy as mail_policy
+from flow_mail.views import card as mail_card
 from django.contrib import messages
 from django.contrib.auth import login, logout
 from django.http import JsonResponse, HttpResponse
@@ -422,6 +425,10 @@ def _create_requests_with_splitting(*, request_fields, additional_data, object_k
         else:
             batch_id = uuid.uuid4()
             item_count = len(object_kwargs_list)
+            if settings.FLOW_MAIL_ENABLED and not common['response_deadline']:
+                # One deadline for the whole upload, even if the form left it blank.
+                from core.business_time import response_deadline
+                common['response_deadline'] = response_deadline()
             for idx, object_kwargs in enumerate(object_kwargs_list, start=1):
                 instance = InsuranceRequest.objects.create(
                     source_batch_id=batch_id,
@@ -1119,6 +1126,7 @@ def request_detail(request, pk):
 
     return render(request, 'insurance_requests/request_detail.html', {
         'request': insurance_request,
+        'mail_card': mail_card(request.user, insurance_request),
         'insurer_kit': _insurer_kit(
             request.user, insurance_request,
             batch_siblings if compatible_batch_property_terms(insurance_request, batch_siblings) else [],
@@ -1444,6 +1452,7 @@ def _edit_request(request, pk):
     insurance_request = get_object_or_404(queryset, pk=pk)
     
     if request.method == 'POST':
+        mail_before = mail_policy.fields(insurance_request) if settings.FLOW_MAIL_ENABLED else None
         previous_risks = requested_risks(insurance_request)
         previous_quote = _email_quote_terms(insurance_request)
         previous_pledge = insurance_request.pledge_terms
@@ -1501,6 +1510,8 @@ def _edit_request(request, pk):
                         request,
                         'По заявке ранее были отправлены запросы страховщикам. Направьте актуализированное письмо и документы.',
                     )
+            if mail_before is not None:
+                mail_ledger.after_edit(updated_request, mail_before)
             issues = seized_issues(updated_request)
             if issues:
                 messages.warning(request, 'Проверьте параметры изъятого имущества. ' + ' '.join(issues.values()))
@@ -1613,7 +1624,7 @@ def _sync_email_warning(insurance_request, previous_risks, previous_seized, prev
         if risk_snapshot is None and not stored:
             additional_data['email_requested_risks'] = previous_risks
         baseline_added = True
-    stale = risks_stale or pledge_snapshot != current_pledge or seized_stale or (
+    stale = bool(additional_data.get('mail_changed_fields')) or risks_stale or pledge_snapshot != current_pledge or seized_stale or (
         quote_snapshot is not None and quote_snapshot != current_quote
     )
     if stale != stored or baseline_added:
@@ -1628,6 +1639,7 @@ def _sync_email_warning(insurance_request, previous_risks, previous_seized, prev
 
 def _mark_email_current(insurance_request):
     additional_data = dict(insurance_request.additional_data or {})
+    additional_data.pop('mail_changed_fields', None)
     additional_data['email_requested_risks'] = requested_risks(insurance_request)
     additional_data['email_pledge_terms'] = insurance_request.pledge_terms
     additional_data['email_quote_terms'] = _email_quote_terms(insurance_request)
@@ -1665,7 +1677,7 @@ def generate_email(request, pk):
         email_subject, email_body = _generate_email_content(insurance_request, request.user)
         if insurance_request.email_subject or insurance_request.email_body:
             email_state = insurance_request.additional_data or {}
-            compare_pledge = (
+            compare_pledge = settings.FLOW_MAIL_ENABLED or (
                 insurance_request.is_pledged_property or insurance_request.is_seized_property
                 or bool(email_state.get('email_pledge_terms') or email_state.get('email_seized_property'))
                 or insurance_request.is_attachment_equipment or insurance_request.insured_party == 'lessor'
@@ -1754,7 +1766,7 @@ def preview_email(request, pk):
             # Обновляем данные письма
             subject, body = form.cleaned_data['email_subject'], form.cleaned_data['email_body']
             changed = (subject, body) != (insurance_request.email_subject, insurance_request.email_body)
-            if _email_quote_terms_changed(insurance_request):
+            if _email_quote_terms_changed(insurance_request) or insurance_request.additional_data.get('mail_changed_fields'):
                 changed = body != insurance_request.email_body
             insurance_request.email_subject, insurance_request.email_body = subject, body
             if changed or not insurance_request.additional_data.get('email_update_required'):
@@ -1814,7 +1826,10 @@ def send_email(request, pk):
     try:
         # Обновляем статус без фактической отправки email
         insurance_request.status = 'emails_sent'
-        insurance_request.additional_data.pop('quote_resend_required', None)
+        if settings.FLOW_MAIL_ENABLED:
+            mail_ledger.mark_external(insurance_request, request.user)
+        elif not mail_ledger.unresolved(insurance_request).exists():
+            insurance_request.additional_data.pop('quote_resend_required', None)
         insurance_request.save()
         
         # Получаем информацию о формате для логирования
@@ -1856,7 +1871,11 @@ def change_request_status(request, pk):
         old_status = insurance_request.status
         insurance_request.status = new_status
         update_fields = ['status', 'updated_at']
-        if new_status == 'emails_sent' and insurance_request.additional_data.pop('quote_resend_required', None):
+        if new_status == 'emails_sent':
+            if settings.FLOW_MAIL_ENABLED:
+                mail_ledger.mark_external(insurance_request, request.user)
+            elif not mail_ledger.unresolved(insurance_request).exists():
+                insurance_request.additional_data.pop('quote_resend_required', None)
             update_fields.append('additional_data')
         insurance_request.save(update_fields=update_fields)
         

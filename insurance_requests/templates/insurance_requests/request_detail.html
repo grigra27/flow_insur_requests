@@ -60,7 +60,7 @@
 <div class="alert alert-warning">Условия запроса изменились. Если предложения уже получены, проверьте их соответствие текущим условиям.</div>
 {% endif %}
 {% if request.additional_data.quote_resend_required %}
-<div class="alert alert-warning" id="quote-resend-warning">По заявке ранее были отправлены запросы. Направьте актуализированное письмо и документы, затем подтвердите статус «Письма отправлены».</div>
+<div class="alert alert-warning" id="quote-resend-warning">{% if mail_card.unresolved %}Нужна проверка обновлённых условий. <a href="{% url 'flow_mail:history' request.pk %}">Принять решение по каждой СК</a>{% else %}По заявке ранее были отправлены запросы. Направьте актуализированное письмо и документы, затем подтвердите статус «Письма отправлены».{% endif %}</div>
 {% elif email_update_required %}
 <div class="alert alert-warning">Перед использованием комплекта проверьте письмо и скачайте актуальные документы.</div>
 {% endif %}
@@ -391,12 +391,19 @@
     </div>
 
     <div class="col-lg-4">
+        {% if mail_card.enabled and not insurer_kit %}<div class="alert alert-warning">Для отправки нужен доступ к шаблону ответа V2. <a href="{% url 'flow_mail:history' request.pk %}">История</a></div>{% endif %}
         {% if insurer_kit %}
         <!-- Комплект для страховщика: заявка PDF (красная) + шаблон ответа этой заявки (зелёная);
              для партии — PDF на всю партию и шаблоны остальных объектов списком ниже -->
         <div class="card mb-4 rq-kit">
             <div class="card-header"><h6 class="mb-0"><i class="bi bi-send"></i> Отправка страховщику</h6></div>
             <div class="card-body">
+                {% if mail_card.enabled %}
+                <a class="btn btn-primary" href="{% url 'flow_mail:editor' request.pk %}"><i class="bi bi-send"></i> Подготовить отправку в СК</a>
+                <a href="{% url 'flow_mail:history' request.pk %}">История отправок и решения по СК</a>
+                {% for state,count in mail_card.counts %}<div class="rq-card-sub">{{ state }} · {{ count }}</div>{% endfor %}
+                {% if mail_card.unresolved %}<a class="alert alert-warning" href="{% url 'flow_mail:history' request.pk %}">Изменились условия. Требуется решение по {{ mail_card.unresolved|length }} СК.</a>{% endif %}
+                {% endif %}
                 <a href="{{ insurer_kit.pdf.url }}" class="rq-kit__btn rq-kit__btn--pdf js-kit-file" title="{{ insurer_kit.pdf.title }}">
                     <i class="bi bi-file-earmark-pdf-fill"></i>
                     <span><b>{% if insurer_kit.is_batch %}Заявка на партию (PDF){% else %}Заявка для страховщика (PDF){% endif %}</b><small>{{ insurer_kit.pdf.subtitle }}</small></span>
@@ -434,6 +441,7 @@
                 </div>
                 <form id="status-form">
                     {% csrf_token %}
+                    {% if mail_card.enabled %}<div class="rq-card-sub mb-2">Статус «Письма отправлены» вручную отмечает отправку из внешней почты. Новое письмо не создаётся.</div>{% endif %}
                     <label for="request-status-select" class="rq-label">Изменить статус:</label>
                     <div class="input-group">
                         {{ status_form.status }}
@@ -456,10 +464,15 @@
                     </div>
                     <a href="{% url 'summaries:summary_detail' request.summary.pk %}" class="btn btn-outline-primary btn-sm"><i class="bi bi-eye"></i> Открыть свод</a>
                 </div>
-                {% elif request.status == 'emails_sent' %}
+                {% elif request.can_create_summary %}
                 <div class="rq-empty rq-empty--compact create-summary-section">
                     <p>Свод предложений не создан</p>
                     <a href="{% url 'summaries:create_summary' request.pk %}" class="btn btn-success create-summary-btn"><i class="bi bi-plus-circle"></i> Создать свод</a>
+                </div>
+                {% elif request.status == 'emails_sent' %}
+                <div class="summary-locked" id="summary-requires-current">
+                    Для создания свода отправьте текущую версию заявки хотя бы в одну СК.
+                    Если отправили её из внешней почты, повторно примените статус «Письма отправлены» выше.
                 </div>
                 {% elif request.status == 'uploaded' or request.status == 'email_generated' %}
                 <!-- Свод создаётся только после отправки писем: показываем, что осталось сделать -->
@@ -899,7 +912,7 @@ document.addEventListener('DOMContentLoaded', function () {
             const newStatus = statusSelect.value;
             const currentStatus = statusSelect.dataset.currentStatus || '{{ request.status }}';
             const resendNotice = document.getElementById('quote-resend-warning');
-            const confirmingResend = resendNotice && newStatus === 'emails_sent';
+            const confirmingResend = (resendNotice || document.getElementById('summary-requires-current')) && newStatus === 'emails_sent';
             if (newStatus === currentStatus && !confirmingResend) {
                 return;
             }
@@ -920,7 +933,10 @@ document.addEventListener('DOMContentLoaded', function () {
             .then(response => response.json())
             .then(data => {
                 if (data.success) {
-                    if (confirmingResend) resendNotice.remove();
+                    if (confirmingResend) {
+                        window.location.reload();
+                        return;
+                    }
                     updateStatusBadges(data.new_status, data.new_status_display);
                     refreshSummarySection();
                     statusSelect.dataset.currentStatus = data.new_status;

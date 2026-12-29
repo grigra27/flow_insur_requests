@@ -8,6 +8,7 @@ from django.conf.urls.static import static
 from django.shortcuts import redirect
 from django.http import HttpResponse
 from summaries import policy_views
+from flow_mail.views import check_reminder
 from insurance_requests.views import login_view, logout_view, access_denied_view
 from .views import landing_view, landing_health_check, protected_media
 
@@ -45,6 +46,8 @@ def domain_aware_redirect(request):
 
 
 urlpatterns = [
+    path('flow-mail/', include('flow_mail.urls')),
+    path('internal/mail/v1/reminders/<uuid:pk>/check', check_reminder, name='check_mail_reminder'),
     path('internal/flow/v1/summaries/<int:summary_id>/link-operations/<uuid:operation>/reserve/', policy_views.reserve_link),
     path('internal/flow/v1/link-operations/<uuid:operation>/finish/', policy_views.finish_link),
     path('internal/flow/v1/exchange/', policy_views.exchange, name='flow_exchange'),

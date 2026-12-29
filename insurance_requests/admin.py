@@ -203,10 +203,31 @@ class InsuranceRequestAdmin(admin.ModelAdmin):
     
     # Массовые операции для управления статусами и сроками ответа
     
+    def save_model(self, request, obj, form, change):
+        if change and settings.FLOW_MAIL_ENABLED:
+            from flow_mail import ledger, policy
+            before = policy.fields(InsuranceRequest.objects.select_for_update().get(pk=obj.pk))
+            super().save_model(request, obj, form, change)
+            ledger.after_edit(obj, before)
+        else:
+            super().save_model(request, obj, form, change)
+
     def reset_response_deadline(self, request, queryset):
         """Массовая операция: сбросить срок ответа (N рабочих часов от текущего момента)"""
         new_deadline = response_deadline()
-        updated = queryset.update(response_deadline=new_deadline)
+        if settings.FLOW_MAIL_ENABLED:
+            from django.db import transaction
+            from flow_mail import ledger, policy
+            updated = 0
+            with transaction.atomic():
+                for source in queryset.select_for_update().order_by('pk'):
+                    before = policy.fields(source)
+                    source.response_deadline = new_deadline
+                    source.save(update_fields=['response_deadline', 'updated_at'])
+                    ledger.after_edit(source, before)
+                    updated += 1
+        else:
+            updated = queryset.update(response_deadline=new_deadline)
         self.message_user(request, f'Срок ответа обновлен для {updated} заявок.')
     reset_response_deadline.short_description = (
         f'Сбросить срок ответа (+{settings.RESPONSE_DEADLINE_WORK_HOURS:g} раб. ч)'

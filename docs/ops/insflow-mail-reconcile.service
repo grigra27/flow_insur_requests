@@ -1,0 +1,14 @@
+[Unit]
+Description=Check outgoing insurer mail and expire unused upload receipts
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+User=deploy
+WorkingDirectory=/opt/insflow-system
+ExecStart=/usr/bin/docker compose exec -T web python manage.py reconcile_flow_mail
+TimeoutStartSec=0
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes

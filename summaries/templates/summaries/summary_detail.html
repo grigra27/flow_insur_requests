@@ -286,6 +286,12 @@
             </div>
         </div>
 
+        {% if mail_enabled %}
+        <div class="d-flex flex-wrap gap-3 align-items-center mb-3">
+            {% if summary.status == 'collecting' %}<a class="btn btn-outline-primary" href="{% url 'flow_mail:editor' summary.request_id %}?kind=reminder"><i class="bi bi-envelope"></i> Напомнить страховщикам</a>{% endif %}
+            <a href="{% url 'flow_mail:history' summary.request_id %}">История запросов и напоминаний</a>
+        </div>
+        {% endif %}
         <!-- Статусы страховых компаний (analytics_redesign_2026_09, этап 2) -->
         <div class="card mb-4" id="company-statuses" data-summary-id="{{ summary.pk }}"
              data-set-url="{% url 'summaries:set_company_status' summary.pk %}"

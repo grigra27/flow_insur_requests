@@ -815,6 +815,7 @@ def summary_detail(request, pk):
         }
     
     return render(request, 'summaries/summary_detail.html', {
+        'mail_enabled': settings.FLOW_MAIL_ENABLED,
         'policy_handoff': handoff_context(request.user, summary),
         'summary': summary,
         'offers': offers,
@@ -1189,12 +1190,20 @@ def create_summary(request, request_id):
     # Создание свода с улучшенной обработкой ошибок (требование 1.3)
     try:
         with transaction.atomic():
+            if settings.FLOW_MAIL_ENABLED:
+                insurance_request = InsuranceRequest.objects.select_for_update().get(pk=request_id)
+                if not insurance_request.can_create_summary():
+                    messages.warning(request, 'Проверьте наличие свода и подтвердите отправку текущей версии заявки.')
+                    return redirect('insurance_requests:request_detail', pk=request_id)
             # Создаем свод
             summary = InsuranceSummary.objects.create(
                 request=insurance_request,
                 status='collecting'
             )
             company_statuses.init_for_summary(summary)  # все СК «не определён» (этап 2)
+            if settings.FLOW_MAIL_ENABLED:
+                from flow_mail.ledger import sync_summary
+                sync_summary(insurance_request, summary)
 
             logger.info(f"Summary created successfully for request {request_id} by user {request.user.username}")
             

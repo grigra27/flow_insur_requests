@@ -160,6 +160,16 @@ jobs:
         FLOW_SERVICE_TOKEN: ${{ secrets.FLOW_SERVICE_TOKEN }}
         FLOW_HANDOFF_GROUP: ${{ vars.FLOW_HANDOFF_GROUP }}
         FLOW_POLIS_BASE_URL: ${{ vars.FLOW_POLIS_BASE_URL }}
+        FLOW_MAIL_ENABLED: ${{ vars.FLOW_MAIL_ENABLED }}
+        FLOW_MAIL_SEND_ENABLED: ${{ vars.FLOW_MAIL_SEND_ENABLED }}
+        FLOW_MAIL_API_URL: ${{ vars.FLOW_MAIL_API_URL }}
+        FLOW_MAIL_RESOLVE_TOKEN: ${{ secrets.FLOW_MAIL_RESOLVE_TOKEN }}
+        FLOW_MAIL_UPLOAD_TOKEN: ${{ secrets.FLOW_MAIL_UPLOAD_TOKEN }}
+        FLOW_MAIL_PREPARE_TOKEN: ${{ secrets.FLOW_MAIL_PREPARE_TOKEN }}
+        FLOW_MAIL_CONFIRM_TOKEN: ${{ secrets.FLOW_MAIL_CONFIRM_TOKEN }}
+        FLOW_MAIL_CANCEL_TOKEN: ${{ secrets.FLOW_MAIL_CANCEL_TOKEN }}
+        FLOW_MAIL_READ_TOKEN: ${{ secrets.FLOW_MAIL_READ_TOKEN }}
+        FLOW_MAIL_CHECK_TOKEN: ${{ secrets.FLOW_MAIL_CHECK_TOKEN }}
         EQUIPMENT_ASSEMBLY_SINCE: ${{ vars.EQUIPMENT_ASSEMBLY_SINCE || '2026-11-10' }}
         GHCR_USER: ${{ github.actor }}
         GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -220,6 +230,8 @@ jobs:
         FLOW_POLIS_BASE_URL=${FLOW_POLIS_BASE_URL:-https://polis.insflow.ru}
         VK_API_VERSION=5.199
         EOF
+        # Validate flags and disjoint credentials before copying the environment.
+        python scripts/flow_mail_env.py
         # Логины в реестры; на сервере читается и удаляется сразу после docker login
         cat > server_env/registry.env << EOF
         GHCR_USER=${GHCR_USER}

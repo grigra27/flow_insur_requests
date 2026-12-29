@@ -1,0 +1,261 @@
+"""Employee workflow, protected downloads, and the single narrowly scoped machine endpoint."""
+import hashlib
+import json
+import secrets
+from collections import Counter, defaultdict
+
+from django.conf import settings
+from django.contrib import messages
+from django.contrib.auth.models import User
+from django.core.exceptions import PermissionDenied
+from django.db.models import Q
+from django.http import Http404, HttpResponse, JsonResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.utils.cache import add_never_cache_headers
+from django.views.decorators.cache import never_cache
+from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.http import require_GET, require_POST, require_http_methods
+
+from insurance_requests.application_export import attachment_disposition, batch_members
+from insurance_requests.decorators import user_required
+from insurance_requests.models import InsuranceRequest
+
+from . import composer, dispatch, ledger, staging
+from .attachments import validate_file
+from .client import MailError
+from .models import Decision, Dispatch, ExternalMark, Item, Letter, SavedEdit
+from .policy import Invalid, allowed, authorize, check_members, client, digest, fetch, object_allowed
+
+
+def card(user, source):
+    if not settings.FLOW_MAIL_ENABLED or not allowed(user, source):
+        return {}
+    letters = Letter.objects.filter(items__request_id=source.pk, dispatch__confirmed_at__isnull=False)
+    counts = Counter(letters.values_list('state', flat=True))
+    return dict(enabled=True, counts=[(name, counts[s]) for s, name in Letter.STATES if counts[s]],
+                unresolved=ledger.unresolved(source), reasons=Decision.REASONS)
+
+
+def editor_fields(ctx, submitted):
+    for text in ctx['texts']:
+        for field in ('subject', 'body'):
+            text[field] = submitted.get(field + '_' + text['key'], text[field])
+    for row in ctx['rows']:
+        for variant in row['variants']:
+            for field in ('subject', 'body', 'to', 'cc', 'override'):
+                variant[field] = submitted.get(field + '_' + variant['key'], variant.get(field, ''))
+
+
+@never_cache
+@user_required
+@require_POST
+def upload(request, pk):
+    source = get_object_or_404(InsuranceRequest, pk=pk)
+    authorize(request.user, [source], writing=True)
+    try:
+        return JsonResponse(dict(upload_id=staging.stage(request, source)))
+    except (Invalid, MailError) as exc:
+        error = str(exc) if isinstance(exc, Invalid) else 'Не удалось проверить файл. Проверьте формат и подключение.'
+        return JsonResponse(dict(error=error), status=409)
+
+
+@never_cache
+@user_required
+@require_http_methods(['GET', 'POST'])
+def editor(request, pk, previous_id=None):
+    origin = get_object_or_404(InsuranceRequest, pk=pk)
+    authorize(request.user, [origin], writing=True)
+    previous = get_object_or_404(Letter, pk=previous_id, items__request_id=pk) if previous_id else None
+    params = request.POST if request.method == 'POST' else request.GET
+    kind = 'retry' if previous else params.get('kind', 'quote')
+    mode = params.get('mode')
+    if previous:
+        mode = 'batch_common' if previous.dispatch.mode == 'batch_common' else 'single'
+        dispatch.permissions(previous.dispatch, request.user)
+    if not mode:
+        mode = 'single'
+        if kind == 'quote' and origin.source_batch_id and (origin.item_count or 0) > 1:
+            members = batch_members(origin)
+            try:
+                authorize(request.user, members)
+                check_members(members, 'batch_common')
+                mode = 'batch_common'
+            except (Invalid, PermissionDenied):
+                pass
+    base = dict(origin=origin, mode=mode, kind=kind, previous=previous,
+                reasons=composer.RESEND_REASONS, kinds=dict(Letter.KINDS), heading=dict(Letter.KINDS).get(kind))
+    saved = None
+    if request.method == 'POST':
+        members = [origin] if mode == 'single' else batch_members(origin)
+        authorize(request.user, members, writing=True)
+        text_fields = {k: v[:50000] for k, v in params.items()
+                       if k.startswith(('body_', 'subject_', 'override_')) or k in ('reason', 'explanation')}
+        saved = SavedEdit.objects.create(actor_id=request.user.pk, origin_id=origin.pk, mode=mode,
+                                         item_ids=[s.pk for s in members], fields=dict(text_fields, kind=kind))
+    elif 'saved' in params:
+        saved = get_object_or_404(SavedEdit, actor_id=request.user.pk, origin_id=pk, pk=params['saved'], mode=mode)
+        fetch(saved.item_ids, request.user)
+    try:
+        only = None
+        if request.method == 'POST' and not params.get('save') and params.getlist('company'):
+            selection = params.getlist('company')
+            if len(selection) > 100 or any(not (value.isascii() and value.isdigit()
+                                               and 0 < len(value) <= 18) for value in selection):
+                raise Invalid('Проверьте список компаний.')
+            only = [int(v) for v in selection]
+        ctx = composer.plan(request.user, origin, mode, kind, previous, only=only)
+        if not previous:
+            base['upload_context'] = staging.issue(request, ctx)
+        if request.method == 'POST':
+            base['saved'] = saved
+            if params.get('save'):
+                messages.success(request, 'Редакция сохранена. Повторно проверьте получателей и приложите файлы.')
+            else:
+                staging.claim(request, ctx)
+                group = composer.prepare(ctx, request.user, params, request.FILES)
+                return redirect('flow_mail:detail', pk=group.pk)
+        if saved:
+            editor_fields(ctx, saved.fields)
+        base.update(ctx)
+    except (Invalid, MailError) as exc:
+        base.update(error=str(exc) if isinstance(exc, Invalid) else
+                    'Не удалось проверить отправку. Проверьте подключение и комплект. Код ' + exc.code,
+                    saved=saved)
+        if 'ctx' in locals():
+            base.update(ctx)
+            if saved:
+                editor_fields(ctx, saved.fields)
+        return render(request, 'flow_mail/editor.html', base, status=409)
+    return render(request, 'flow_mail/editor.html', base)
+
+
+@never_cache
+@user_required
+@require_GET
+def detail(request, pk):
+    return _render_detail(request, pk)
+
+
+def _render_detail(request, pk, *, status=200):
+    group = get_object_or_404(Dispatch, pk=pk)
+    members = dispatch.permissions(group, request.user)
+    letters = list(group.letters.prefetch_related('items').order_by('company_id', 'pk'))
+    return render(request, 'flow_mail/detail.html', dict(
+        group=group, letters=letters, members=members.values(), totals=group.preview['totals'],
+        etag=digest([(letter.state, letter.change_seq) for letter in letters]),
+        proof=dispatch.approval_id(group), volume=digest(group.preview['totals']),
+        author=User.objects.filter(pk=group.actor_id).first(), owner=group.actor_id == request.user.pk,
+        sending=settings.FLOW_MAIL_ENABLED and settings.FLOW_MAIL_SEND_ENABLED,
+        watching=any(letter.state in ledger.ACTIVE for letter in letters),
+    ), status=status)
+
+
+@never_cache
+@user_required
+@require_POST
+def action(request, pk, operation_id=None):
+    group = get_object_or_404(Dispatch, pk=pk)
+    dispatch.permissions(group, request.user)
+    try:
+        action_name = request.POST.get('action')
+        if action_name == 'confirm' and not operation_id:
+            dispatch.confirm(pk, request.user, request.POST.get('proof'), request.POST.get('volume'))
+        elif action_name == 'cancel':
+            if operation_id and not group.letters.filter(pk=operation_id).exists():
+                raise Http404
+            dispatch.cancel(group, request.user, operation_id)
+        elif action_name == 'refresh' and not operation_id:
+            dispatch.refresh(group)
+            if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+                group.refresh_from_db()
+                changed = str(request.POST.get('etag')) != digest(list(
+                    group.letters.order_by('company_id', 'pk').values_list('state', 'change_seq')))
+                return JsonResponse(dict(changed=changed, unavailable=bool(group.issue)))
+        else:
+            raise Http404
+    except (Invalid, MailError) as exc:
+        messages.error(request, str(exc) if isinstance(exc, Invalid) else 'Не удалось завершить действие. Обновите историю.')
+        return _render_detail(request, pk, status=409)
+    return redirect('flow_mail:detail', pk=pk)
+
+
+@never_cache
+@user_required
+@require_GET
+def history(request, pk):
+    origin = get_object_or_404(InsuranceRequest, pk=pk)
+    authorize(request.user, [origin])
+    letters = list(Letter.objects.filter(items__request_id=pk).filter(
+        Q(dispatch__confirmed_at__isnull=False) | Q(dispatch__actor_id=request.user.pk)
+    ).select_related('dispatch').defer('content', 'result', 'dispatch__preview').order_by('-dispatch__created_at'))
+    edits = list(SavedEdit.objects.filter(origin_id=pk, actor_id=request.user.pk).order_by('-saved_at'))
+    all_ids = {i for edit in edits for i in edit.item_ids}
+    by_group = defaultdict(set)
+    for group_id, source_id in Item.objects.filter(
+            letter__dispatch_id__in={letter.dispatch_id for letter in letters}
+    ).values_list('letter__dispatch_id', 'request_id').distinct():
+        by_group[group_id].add(source_id)
+        all_ids.add(source_id)
+    # Global staff access was checked above. An absent or now forbidden member hides the whole group.
+    visible_ids = {source.pk for source in InsuranceRequest.objects.filter(pk__in=all_ids)
+                   if object_allowed(request.user, source)}
+    visible = [letter for letter in letters if by_group[letter.dispatch_id]
+               and by_group[letter.dispatch_id] <= visible_ids]
+    edits = [edit for edit in edits if edit.item_ids and set(edit.item_ids) <= visible_ids]
+    return render(request, 'flow_mail/history.html', dict(
+        origin=origin, letters=visible, edits=edits, card=card(request.user, origin),
+        marks=ExternalMark.objects.filter(request_id=pk).order_by('-created_at'),
+        decisions=Decision.objects.filter(request_id=pk, closed_at__isnull=False).select_related('company'),
+    ))
+
+
+@never_cache
+@user_required
+@require_GET
+def download(request, pk, file_id):
+    letter = get_object_or_404(Letter.objects.select_related('dispatch'), pk=pk)
+    dispatch.permissions(letter.dispatch, request.user)
+    descriptor = next((f for f in letter.content['manifest']['files'] if f['upload_id'] == str(file_id)), None)
+    if not descriptor:
+        raise Http404
+    try:
+        data = client(letter.dispatch.executor).file(str(file_id), str(letter.pk))
+        if len(data) != descriptor['size_bytes'] or hashlib.sha256(data).hexdigest() != descriptor['sha256']:
+            raise Http404
+        name = descriptor['filename']
+        response = HttpResponse(data, content_type=validate_file(name, data))
+    except (MailError, ValueError):
+        raise Http404 from None
+    response['Content-Disposition'] = attachment_disposition(name)
+    response['X-Content-Type-Options'] = 'nosniff'
+    add_never_cache_headers(response)
+    return response
+
+
+@user_required
+@require_POST
+def decision(request, pk):
+    row = get_object_or_404(Decision, pk=pk)
+    try:
+        ledger.waive(request.user, pk, request.POST.get('reason'), request.POST.get('explanation', ''))
+    except Invalid as exc:
+        messages.error(request, str(exc))
+    return redirect('flow_mail:history', pk=row.request_id)
+
+
+@csrf_exempt
+@require_POST
+@never_cache
+def check_reminder(request, pk):
+    key = settings.FLOW_MAIL_CHECK_TOKEN
+    if (not request.is_secure() or not key or key in settings.FLOW_MAIL_SCOPE_TOKENS.values()
+            or key in (settings.FLOW_MAIL_API_TOKEN, settings.FLOW_SERVICE_TOKEN)
+            or not secrets.compare_digest(request.headers.get('Authorization', '').encode(), ('Bearer ' + key).encode())):
+        return JsonResponse({'allowed': False}, status=403)
+    try:
+        data = json.loads(request.body)
+        valid = (isinstance(data, dict) and set(data) == {'actor_id', 'operation_id'}
+                 and type(data['actor_id']) is int and data['operation_id'] == str(pk))
+        return JsonResponse({'allowed': bool(valid and dispatch.reminder_allowed(pk, data['actor_id']))})
+    except (ValueError, UnicodeError):
+        return JsonResponse({'allowed': False}, status=400)

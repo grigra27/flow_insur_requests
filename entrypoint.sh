@@ -25,4 +25,13 @@ python manage.py check --deploy || echo "WARNING: deploy checks reported issues 
 # Optionally create superuser or run other management commands here
 
 # Execute the main command (gunicorn)
+if [[ "${1:-}" == gunicorn ]]; then
+    case "${FLOW_MAIL_ENABLED:-false}" in
+        true|True|TRUE|1|yes|on)
+            # Bound large previews below the proxy timeout. Keep the legacy
+            # worker settings on hosts where mail is disabled.
+            set -- "$@" --timeout 120
+            ;;
+    esac
+fi
 exec "$@"
