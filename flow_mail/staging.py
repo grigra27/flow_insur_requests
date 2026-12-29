@@ -67,7 +67,7 @@ def stage(request, source):
         raise Invalid(STALE)
     file = request.FILES['file']
     if not 0 < file.size <= MAX_FILE_BYTES:
-        raise Invalid('Нужен непустой файл размером до 15 МиБ.')
+        raise Invalid('Нужен непустой файл размером до 15 МБ.')
     data = file.read(MAX_FILE_BYTES + 1)
     try:
         validate_file(file.name, data)
@@ -93,7 +93,7 @@ def stage(request, source):
         if len(receipts) >= 5:
             raise Invalid('К письму можно добавить до пяти файлов сверх комплекта.')
         if sum(item['size_bytes'] for item in receipts) + len(data) > MAX_FILE_BYTES:
-            raise Invalid('Вложения одного письма превышают 15 МиБ.')
+            raise Invalid('Вложения одного письма превышают 15 МБ.')
         receipts.append(pending)
         batch.save(update_fields=['receipts'])
     receipt = None

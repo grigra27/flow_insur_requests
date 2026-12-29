@@ -7,7 +7,7 @@
     <header class="an-head">
         <div class="an-head__main">
             <h1 class="an-title">Письма страховщикам</h1>
-            <p class="an-sub">Все подтверждённые отправки из ЗС. Черновики и ручные отметки о внешних письмах сюда не входят.</p>
+            <p class="an-sub">Отправки из заявок, включая неудачные попытки.</p>
         </div>
         <a href="{% qs_replace %}" class="an-btn"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Обновить</a>
     </header>
@@ -33,7 +33,7 @@
         <div class="an-field an-field--search">
             <label for="mail-q">Поиск</label>
             <input class="form-control" id="mail-q" name="q" type="search" maxlength="100"
-                   placeholder="№ заявки, ДФА или код ZS" value="{{ form.q.value|default:'' }}">
+                   placeholder="№ заявки, ДФА или письма" value="{{ form.q.value|default:'' }}">
         </div>
         {% if status %}<input type="hidden" name="status" value="{{ status }}">{% endif %}
         <div class="an-filters__actions">
@@ -58,7 +58,6 @@
     <section class="card">
         <div class="card-header d-flex align-items-center justify-content-between flex-wrap gap-2">
             <h2>Журнал · {{ page.paginator.count|mail_count }}</h2>
-            <small>Приём сервером SMTP не подтверждает доставку во входящие.</small>
         </div>
         {% if rows %}
         <div class="table-responsive">

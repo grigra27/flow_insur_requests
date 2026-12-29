@@ -51,8 +51,6 @@
   padding: .58rem .9rem;
 }
 .fm .mode i { font-size: 1.15rem; }
-.fm .mode.live { background: #fff8e9; border-color: #f3dfb2; color: #784d04; }
-.fm .live b { display: block; }
 .fm .modes { margin-bottom: 1rem; gap: .4rem; }
 .fm .modes a { padding: .45rem .85rem; color: #42566f; text-decoration: none; border: 1px solid #d7dfe9; background: #fff; border-radius: 10px; font-size: .86rem; font-weight: 600; }
 .fm .modes a[aria-current], .fm .modes a:hover { border-color: var(--teal); background: #e7f7f5; color: #065e59; }
@@ -183,7 +181,7 @@
 .fm .state { display: inline-block; padding: .24rem .6rem; font-size: .8rem; border-radius: 999px; background: #eef4fc; color: #315475; font-weight: 600; }
 .fm .state.accepted { background: #e1f7ef; color: #126a4b; }
 .fm .state.unknown, .fm .state.partial { background: #fff4d8; color: #8a5100; }
-.fm .state.rejected, .fm .state.failed { background: #fee9e9; color: #a02c40; }
+.fm .state.rejected, .fm .state.not_sent, .fm .state.failed { background: #fee9e9; color: #a02c40; }
 .fm .state.cancelled, .fm .state.expired { background: #eff2f6; color: #546474; }
 .fm .history-item a { color: var(--teal); text-decoration: none; }
 .fm .history-item a:hover { text-decoration: underline; }
@@ -191,7 +189,6 @@
   .fm .split { display: block; }
   .fm .fm-title { align-items: flex-start; flex-direction: column; }
   .fm .mode { max-width: none; }
-  .fm .live b { display: inline; }
 }
 @media (max-width: 575px) {
   .fm .fm-nav a, .fm .text-action { font-size: .8rem; }

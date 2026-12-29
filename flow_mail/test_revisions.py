@@ -47,12 +47,12 @@ class RevisionTests(WorkflowFixture):
         first = self.rejected()
         ctx, data = self.draft()
         key = ctx['rows'][0]['variants'][0]['key']
-        with self.assertRaisesRegex(policy.Invalid, 'повтор после отказа'):
+        with self.assertRaisesRegex(policy.Invalid, 'повтор после ошибки'):
             composer.prepare(ctx, self.user, data, MultiValueDict())
         data['override_' + key] = 'Проверено'
         data['to_' + key] = data['to_' + key].upper()
         data['cc_' + key] = 'copy@example.invalid'
-        with self.assertRaisesRegex(policy.Invalid, 'повтор после отказа'):
+        with self.assertRaisesRegex(policy.Invalid, 'повтор после ошибки'):
             composer.prepare(ctx, self.user, data, MultiValueDict())
         retry = self.prepare(kind='retry', previous=first)
         self.assertEqual(retry.letters.get().previous_id, first.pk)
@@ -85,7 +85,7 @@ class RevisionTests(WorkflowFixture):
 
     def test_incomplete_refusal_does_not_authorize_a_new_quote(self):
         letter = self.rejected(complete=False)
-        with self.assertRaisesRegex(policy.Invalid, 'сверка'):
+        with self.assertRaisesRegex(policy.Invalid, 'проверка'):
             ledger.basis(self.source, letter.company, 'quote')
 
     def test_stale_confirmation_shows_conflict_and_preserves_get_only_detail(self):
@@ -106,7 +106,7 @@ class RevisionTests(WorkflowFixture):
         group = self.confirm(composer.prepare(ctx, self.user, data, MultiValueDict()))
         letter = group.letters.get()
         ledger.observe(letter.pk, dict(operation_id=str(letter.pk), state='cancelled', change_seq=2))
-        with self.assertRaisesRegex(policy.Invalid, 'повтор после отказа'):
+        with self.assertRaisesRegex(policy.Invalid, 'повтор после ошибки'):
             self.prepare()
         self.confirm(self.prepare(kind='retry', previous=first))
 

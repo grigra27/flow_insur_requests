@@ -101,13 +101,13 @@ class SavedEdit(models.Model):
 
 class Letter(models.Model):
     KINDS = (
-        ('quote', 'Запрос'), ('update', 'Изменение условий'), ('retry', 'После отказа'),
-        ('resend', 'Повтор'), ('reminder', 'Напоминание'),
+        ('quote', 'Запрос'), ('update', 'Изменение условий'), ('retry', 'Повтор после ошибки'),
+        ('resend', 'Повторная отправка'), ('reminder', 'Напоминание'),
     )
     STATES = (
-        ('draft', 'На проверке'), ('pending', 'Проверяем состояние'), ('queued', 'В очереди'),
-        ('sending', 'Передаётся'), ('accepted', 'Принято SMTP'), ('partial', 'Частично'),
-        ('failed', 'Отказ'), ('unknown', 'Нужна сверка'), ('expired', 'Истёк срок'),
+        ('draft', 'На проверке'), ('pending', 'Уточняем статус'), ('queued', 'В очереди'),
+        ('sending', 'Отправляется'), ('accepted', 'Отправлено'), ('partial', 'Отправлено не всем'),
+        ('failed', 'Не отправлено'), ('unknown', 'Нужна проверка'), ('expired', 'Истёк срок'),
         ('cancelled', 'Отменено'),
     )
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)

@@ -401,7 +401,7 @@
     </div>
 
     <div class="col-lg-4">
-        {% if mail_card.enabled and not insurer_kit %}<div class="alert alert-warning">Для отправки нужен доступ к шаблону ответа V2. <a href="{% url 'flow_mail:history' request.pk %}">История</a></div>{% endif %}
+        {% if mail_card.enabled and not insurer_kit %}<div class="alert alert-warning">Для отправки нужен доступ к шаблону ответа страховщика. <a href="{% url 'flow_mail:history' request.pk %}">История</a></div>{% endif %}
         {% if insurer_kit %}
         <!-- Комплект для страховщика: заявка PDF (красная) + шаблон ответа этой заявки (зелёная);
              для партии — PDF на всю партию и шаблоны остальных объектов списком ниже -->

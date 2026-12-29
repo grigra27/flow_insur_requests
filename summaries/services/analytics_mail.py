@@ -4,12 +4,12 @@ from uuid import UUID
 
 from django import forms
 from django.conf import settings
-from django.contrib.auth.models import User
 from django.core.paginator import Paginator
 from django.db.models import Count, Exists, F, OuterRef, Prefetch, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
+from flow_mail.display import actor_names
 from flow_mail.models import Item, Letter
 from flow_mail.policy import object_allowed
 from insurance_requests.models import InsuranceRequest
@@ -19,10 +19,8 @@ from summaries.models import InsuranceCompany
 
 # Сводка считает каждое письмо ровно один раз, включая неудачные попытки после подтверждения.
 BUCKETS = (
-    ('accepted', 'Принято SMTP', ('accepted',)),
-    ('partial', 'Частично', ('partial',)),
-    ('failed', 'Отказ', ('failed',)),
-    ('unknown', 'Нужна сверка', ('unknown',)),
+    *((key, label, (key,)) for key, label in Letter.STATES
+      if key in ('accepted', 'partial', 'failed', 'unknown')),
     ('active', 'В работе', ('pending', 'queued', 'sending')),
     ('stopped', 'Остановлено', ('cancelled', 'expired')),
 )
@@ -42,12 +40,6 @@ def visible_letters(user):
             .exclude(state='draft')
             .filter(Exists(Item.objects.filter(letter_id=OuterRef('pk'))),
                     ~Exists(members.exclude(request_id__in=visible))))
-
-
-def actor_names(ids):
-    users = User.objects.only('username', 'first_name', 'last_name').in_bulk(ids)
-    return {pk: (users[pk].get_full_name().strip() or users[pk].username)
-            if pk in users else f'Сотрудник № {pk}' for pk in ids}
 
 
 class MailFilters(forms.Form):
@@ -171,9 +163,7 @@ def detail(user, pk):
     for role, label in [('to', 'Кому'), ('cc', 'Копия')]:
         for address in manifest.get(role, []):
             result = results.get((role, address), {})
-            code = str(result.get('code', ''))
-            recipients.append(dict(role=label, address=address, state=result.get('state'),
-                                   code=code if code.isdigit() and len(code) == 3 else ''))
+            recipients.append(dict(role=label, address=address, state=result.get('state')))
     return dict(
         info, subject=manifest['subject'], body=manifest['body'], recipients=recipients,
         files=[(f['filename'], f['size_bytes']) for f in manifest.get('files', [])],

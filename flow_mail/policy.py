@@ -52,7 +52,9 @@ def review_required():
 
 
 def manual_recipient(user):
-    return review_required() and can_send(user)
+    # Only the restricted pilot starts with empty addresses. Employees still
+    # review the actual recipients on the final screen before sending.
+    return settings.FLOW_MAIL_OWNER_ONLY and can_send(user)
 
 
 def object_allowed(user, source):
@@ -169,7 +171,7 @@ def ready(source):
     if seized_issues(source):
         raise Invalid(f'Объект № {source.item_no or 1}: исправьте условия изъятого имущества.')
     if source.additional_data.get('email_update_required'):
-        raise Invalid(f'Объект № {source.item_no or 1}: актуализируйте сохранённое письмо.')
+        raise Invalid(f'Объект № {source.item_no or 1}: обновите текст письма.')
 
 
 def mappings(company_ids, branch_names, executor, lock=False):
@@ -186,7 +188,7 @@ def mapping(company, branch, executor, lock=False, *, index=None):
     c, b = companies.get(company.pk), branches.get(branch)
     if not c or not b or not c.ref or not b.ref or not company.is_active or company.is_other or (
             c.approved_name != company.name + '\n' + company.display_name):
-        raise Invalid('Нет подтверждённого соответствия СК или филиала.')
+        raise Invalid('Компания или филиал ещё не связаны с Полисами. Обратитесь к администратору.')
     return dict(insurer_ref=c.ref, branch_ref=b.ref, mapping_version=digest([c.version, b.version]))
 
 
@@ -195,7 +197,7 @@ def addresses(raw, cc=False):
         raise Invalid('Недопустимые символы в адресе.')
     values = [s.strip() for s in re.split('[,;]', raw) if s.strip()]
     if not (0 if cc else 1) <= len(values) <= 10:
-        raise Invalid('Нужно 1–10 адресов «Кому» и не больше 10 адресов «Копия».')
+        raise Invalid('Укажите от 1 до 10 адресов в «Кому» и до 10 в «Копии».')
     try:
         for value in values:
             validate_email(value)
@@ -211,7 +213,7 @@ def resolve(api, company, branch, executor, *, index=None):
     reply = api.resolve(dict(refs, purpose='quote'))
     state = reply.get('routing_state')
     if state not in ('ready', 'no_rule') or not reply.get('route_revision'):
-        raise Invalid('Подбор заблокирован. Проверьте правило и контакты.')
+        raise Invalid('Проверьте правило и контакты компании в Полисах.')
     return dict(refs, route_revision=reply['route_revision'], state=state,
                 to=reply['to'] if state == 'ready' else [], cc=reply['cc'] if state == 'ready' else [],
                 contacts=reply.get('contacts', []))

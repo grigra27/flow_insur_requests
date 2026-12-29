@@ -100,7 +100,7 @@ class UploadTests(WorkflowFixture):
             self.assertEqual(self.upload(2, data=b'%PDF-2').status_code, 409)
         # Current total is over the cap only when the built-in XLSX and PDF are included.
         with patch('flow_mail.composer.MAX_FILE_BYTES', 10):
-            self.assertContains(self.finish({self.key: [token]}), 'превышают 15 МиБ', status_code=409)
+            self.assertContains(self.finish({self.key: [token]}), 'превышают 15 МБ', status_code=409)
         self.assertFalse(Dispatch.objects.exists())
 
     def test_every_member_checked_again_on_stage_and_prepare(self):

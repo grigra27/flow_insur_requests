@@ -22,7 +22,7 @@
                         <span><strong>{{ recipient.role }}</strong> · {{ recipient.address }}</span>
                         {% if recipient.state %}
                         <span class="am-badge" data-state="{{ recipient.state }}">
-                            {% if recipient.state == 'accepted' %}Принято{% elif recipient.state == 'rejected' %}Отклонено{% elif recipient.state == 'not_sent' %}Не передано{% else %}Нужна сверка{% endif %} {{ recipient.code }}
+                            {{ recipient.state|mail_recipient }}
                         </span>
                         {% endif %}
                     </li>
@@ -45,18 +45,17 @@
                     <h2>Результат</h2><span class="am-badge" data-state="{{ state }}">{{ status }}</span>
                 </div>
                 <div class="card-body">
-                    {% if state == 'unknown' %}<p class="am-warning">Результат неизвестен. Сверьте его с оператором до повторной отправки.</p>{% endif %}
-                    {% if problem %}<p class="am-warning">{{ problem|mail_issue }}</p>{% endif %}
+                    {% if state == 'unknown' %}<p class="am-warning">Результат неизвестен. Обратитесь к администратору перед повторной отправкой.</p>
+                    {% elif problem %}<p class="am-warning">{{ problem|mail_issue }}</p>{% endif %}
                     {% if issue and issue != problem %}<p class="am-warning">{{ issue|mail_issue }}</p>{% endif %}
                     <dl class="mb-0">
-                        {% if changed %}<dt>Состояние изменилось</dt><dd>{{ changed|date:"d.m.Y H:i:s" }} МСК</dd>{% endif %}
-                        {% if checked %}<dt>Последняя сверка</dt><dd>{{ checked|date:"d.m.Y H:i:s" }} МСК</dd>{% endif %}
-                        {% if copy_status %}<dt>Контрольная копия</dt><dd>{{ copy_status|mail_status }}</dd>{% endif %}
-                        {% if override %}<dt>Основание разового адреса</dt><dd>{{ override }}</dd>{% endif %}
-                        {% if reason %}<dt>Причина отправки</dt><dd>{{ reason|mail_status }} {{ explanation }}</dd>{% endif %}
-                        <dt>Код запроса</dt><dd><small>ZS-{{ id }}</small></dd>
+                        {% if changed %}<dt>Статус изменён</dt><dd>{{ changed|date:"d.m.Y H:i:s" }} МСК</dd>{% endif %}
+                        {% if checked %}<dt>Последняя проверка</dt><dd>{{ checked|date:"d.m.Y H:i:s" }} МСК</dd>{% endif %}
+                        {% if copy_status %}<dt>Скрытая копия</dt><dd>{{ copy_status|mail_copy }}</dd>{% endif %}
+                        {% if override %}<dt>Причина выбора адресов</dt><dd>{{ override }}</dd>{% endif %}
+                        {% if reason %}<dt>Причина отправки</dt><dd>{{ reason|mail_reason }} {{ explanation }}</dd>{% endif %}
+                        <dt>Номер письма</dt><dd><small>ZS-{{ id }}</small></dd>
                     </dl>
-                    <p class="am-note mt-3 mb-0">Приём сервером SMTP не подтверждает доставку во входящие.</p>
                 </div>
             </section>
             <section class="card">

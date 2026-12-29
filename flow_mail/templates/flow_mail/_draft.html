@@ -1,0 +1,9 @@
+{% load flow_mail_labels %}
+{% for field,value in fields.items %}
+  {% if value and field != 'kind' %}
+    {% if field == 'reason' %}<div>Причина отправки · {{ value|mail_reason }}</div>
+    {% elif field == 'explanation' %}<div>Пояснение · {{ value }}</div>
+    {% elif field|slice:":9" == 'override_' %}<div>Причина выбора адресов · {{ value }}</div>
+    {% else %}<pre>{{ value }}</pre>{% endif %}
+  {% endif %}
+{% endfor %}

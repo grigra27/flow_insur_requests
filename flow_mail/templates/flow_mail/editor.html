@@ -1,6 +1,6 @@
 {% extends 'flow_mail/base.html' %}
 {% load static flow_mail_ui %}
-{% block mail_heading %}{% if kind == 'quote' %}Подготовка писем{% elif kind == 'retry' %}Повтор после отказа{% elif kind == 'resend' %}Повторная отправка{% else %}{{ heading }}{% endif %}{% endblock %}
+{% block mail_heading %}{% if kind == 'quote' %}Подготовка писем{% elif kind == 'retry' %}Повтор после ошибки{% elif kind == 'resend' %}Повторная отправка{% else %}{{ heading }}{% endif %}{% endblock %}
 {% block mail_content %}
 {% mail_actions origin kind mode %}
 {% if not previous and kind != 'reminder' and origin.item_count > 1 %}
@@ -13,11 +13,11 @@
 {% if error %}
 <div class="alert alert-warning" role="alert">
   {{ error }}
-  {% if saved %}Текст сохранён в истории. Проверьте адреса и приложите файлы заново.{% endif %}
+  {% if saved %}Текст сохранён в истории.{% if request.FILES or request.POST.staged %} Прикрепите дополнительные файлы заново.{% endif %}{% endif %}
   {% if stale_sources %}
-    {% for s in stale_sources %}<div><a href="{% url 'insurance_requests:preview_email' s.pk %}">Актуализировать письмо · объект № {{ s.item_no|default:1 }}</a></div>{% endfor %}
+    {% for s in stale_sources %}<div><a href="{% url 'insurance_requests:preview_email' s.pk %}">Обновить письмо · объект № {{ s.item_no|default:1 }}</a></div>{% endfor %}
   {% elif origin.additional_data.email_update_required %}
-    <a href="{% url 'insurance_requests:preview_email' origin.pk %}">Актуализировать письмо</a>
+    <a href="{% url 'insurance_requests:preview_email' origin.pk %}">Обновить письмо</a>
   {% else %}<a href="{% url 'insurance_requests:request_detail' origin.pk %}">Открыть заявку</a>{% endif %}
 </div>
 {% endif %}
@@ -34,7 +34,7 @@
       <section class="sheet">
         <h2><i class="bi bi-envelope" aria-hidden="true"></i> {% if mode == 'batch_separate' %}Письма по позициям{% elif mode == 'batch_common' %}Общее письмо на партию{% else %}Письмо{% endif %}</h2>
         {% if mode == 'batch_common' and not previous %}
-          <p class="muted">Общий текст не включает сохранённые письма по отдельным заявкам. Проверьте уточнения перед отправкой.</p>
+          <p class="muted">Изменения в отдельных письмах не переносятся в общее.</p>
           <details><summary>Сверить с письмами по позициям</summary>
             {% for source in sources %}<div class="variant"><b>Объект № {{ source.item_no }}</b> · {{ source.email_subject|default:'Без темы' }}
             <pre>{{ source.email_body|default:'Текст пока не сохранён.' }}</pre></div>{% endfor %}
@@ -43,7 +43,6 @@
         {% endif %}
         {% for text in texts %}
           {% if mode == 'batch_separate' %}<h3 class="variant">Объект № {{ text.sources.0.item_no }} · {{ text.sources.0.object_display_name }}</h3>{% endif %}
-          {% if not text.sources.0.email_body and not previous and kind != 'reminder' %}<div class="muted">Предложен стандартный текст из данных заявки.</div>{% endif %}
           <label>Тема<input class="form-control" name="subject_{{ text.key }}" value="{{ text.subject }}" maxlength="255" {% if previous %}readonly{% endif %}></label>
           <div class="body-caption">
             <label for="body-{{ text.key }}">Текст письма</label>
@@ -63,22 +62,21 @@
           {% if kind == 'quote' and mode == 'single' %}
           <button class="btn btn-outline-primary btn-sm" name="save" value="source" formnovalidate><i class="bi bi-save" aria-hidden="true"></i> Сохранить в заявке</button>
           {% endif %}
-          <button class="text-action" name="save" value="1" formnovalidate><i class="bi bi-pencil-square" aria-hidden="true"></i> Сохранить черновик</button>
+          <button class="text-action" name="save" value="1" formnovalidate><i class="bi bi-pencil-square" aria-hidden="true"></i> Сохранить личный черновик</button>
         </div>
-        <div class="muted">{% if kind == 'quote' and mode == 'single' %}В заявке сохраняются общая тема и текст. {% endif %}Личный черновик доступен в истории писем.</div>
         <div class="file-warning" hidden>После сохранения дополнительные файлы нужно будет приложить заново.</div>
         {% endif %}
       </section>
       <section class="sheet documents">
         <h2><i class="bi bi-paperclip" aria-hidden="true"></i> Документы</h2>
-        {% if kind == 'reminder' %}<div class="muted">Напоминание не меняет срок ответа. Прежние документы не прикладываются.</div>
-        {% elif previous %}<div class="muted">Только для отклонённых адресатов. Вложения останутся такими же, как в первоначальной отправке.</div>
+        {% if kind == 'reminder' %}<div class="muted">Срок ответа прежний. Документы повторно не прикладываем.</div>
+        {% elif previous %}<div class="muted">Вложения из предыдущего письма.</div>
         {% else %}
         <div class="files">
           <span><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> {% if mode == 'batch_common' %}Общий PDF партии{% else %}Заявка PDF{% endif %}</span>
           <span><i class="bi bi-file-earmark-excel" aria-hidden="true"></i> Шаблон ответа XLSX{% if mode == 'batch_common' %} × {{ sources|length }}{% endif %}</span>
         </div>
-        <div class="muted">Приложим автоматически. Для каждой СК подготовим отдельный шаблон{% if mode == 'batch_common' %} по каждой позиции{% endif %}.</div>
+        <div class="muted">Для каждой СК приложим свой шаблон{% if mode == 'batch_common' %} по каждой позиции{% endif %}.</div>
         {% endif %}
         {% for s in sources %}
         <div class="source">
@@ -90,12 +88,8 @@
     </div>
     <div class="selection sheet" id="mail-recipients" tabindex="-1">
       <h2><i class="bi bi-people" aria-hidden="true"></i> Получатели <span id="chosen-total"></span></h2>
-      <div class="muted">
-        {% if rows|all_blocked %}Для этого действия нет доступных компаний. Причина указана под названием каждой СК.
-        {% elif previous %}Повтор доступен только для отклонённых адресатов.
-        {% elif manual_recipient %}Выберите СК и введите адреса вручную. Для каждой укажите основание. Адресная книга не изменится.
-        {% else %}Каждая СК получит отдельное письмо. Разовые изменения адресов не попадут в адресную книгу.{% endif %}
-      </div>
+      {% if rows|all_blocked %}<div class="muted">Нет доступных компаний.</div>
+      {% elif manual_recipient %}<div class="muted">Выберите компанию и введите адреса.</div>{% endif %}
       {% if rows|length > 5 %}
       <div class="lookup">
         <i class="bi bi-search" aria-hidden="true"></i>
@@ -103,7 +97,7 @@
       </div>
       {% endif %}
       <div class="fm-actions choose-actions">
-        <button type="button" id="select-ready" class="text-action" {% if manual_recipient %}hidden{% endif %}>Выбрать все доступные СК</button>
+        <button type="button" id="select-ready" class="text-action" {% if manual_recipient %}hidden{% endif %}>Выбрать все доступные с адресами</button>
         <button type="button" id="clear" class="text-action ms-auto">Снять выбор</button>
       </div>
       <div id="no-matches" class="muted" role="status" hidden>Совпадений нет. Проверьте название.</div>
@@ -122,6 +116,6 @@
     <div class="alert alert-warning w-100 mb-0" id="mail-upload-error" tabindex="-1" role="alert" hidden></div>
   </div>
 </form>
-{% elif saved %}<details open class="sheet"><summary>Сохранённый текст</summary>{% for field,value in saved.fields.items %}{% if value %}<pre>{{ value }}</pre>{% endif %}{% endfor %}</details>{% endif %}
+{% elif saved %}<details open class="sheet"><summary>Сохранённый текст</summary>{% include 'flow_mail/_draft.html' with fields=saved.fields only %}</details>{% endif %}
 {% endblock %}
 {% block extra_js %}{% if sources %}<script src="{% static 'flow_mail/editor.js' %}"></script>{% endif %}{% endblock %}

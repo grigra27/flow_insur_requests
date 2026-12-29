@@ -41,7 +41,7 @@ def mail_actions(origin, kind, mode=''):
     if not summary or summary.status != 'collecting':
         reminder_hint = 'Нужен свод на этапе сбора предложений.'
     elif not origin.response_deadline or origin.response_deadline >= timezone.now():
-        reminder_hint = 'Срок ответа должен быть указан и уже истечь.'
+        reminder_hint = 'Напомнить можно, когда истечёт срок ответа.'
     return {
         'editor_url': reverse('flow_mail:editor', args=[origin.pk]),
         'history_url': reverse('flow_mail:history', args=[origin.pk]),

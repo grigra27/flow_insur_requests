@@ -39,7 +39,39 @@
    });
    document.getElementById('no-matches').hidden=!query||matches>0;
    select.disabled=!choices.some(el=>el.dataset.ready==='1'&&!el.checked&&!el.closest('section').hidden);
-   select.textContent=query?'Выбрать найденные с адресами':'Выбрать все доступные СК';
+   select.textContent=query?'Выбрать найденные с адресами':'Выбрать все доступные с адресами';
+ };
+ // Mirror the editor's address comparison for display only. Validation stays on the server.
+ const addresses=raw=>raw.split(/[,;]/).map(value=>value.trim()).filter(Boolean);
+ const reasons=Array.from(form.querySelectorAll('.mail-reason'),label=>{
+   const fields=Array.from(label.closest('.variant').querySelectorAll('[data-original]'));
+   return {label, fields, input:label.querySelector('input'), hint:label.querySelector('.muted'),
+     choice:label.closest('.company').querySelector('[name=company]')};
+ });
+ const showReasons=()=>{
+   const companiesByAddress=new Map();
+   const selected=[];
+   for(const row of reasons){
+     row.input.required=false;
+     if(!row.choice.checked)continue;
+     // The same address on two items of one company is not a shared recipient.
+     const current=row.fields.map(field=>addresses(field.value));
+     const keys=current.flat().map(value=>value.toLowerCase());
+     for(const key of keys){
+       if(!companiesByAddress.has(key))companiesByAddress.set(key,new Set());
+       companiesByAddress.get(key).add(row.choice.value);
+     }
+     const changed=row.fields.some((field,i)=>current[i].join(',')!==addresses(field.dataset.original).join(','));
+     selected.push({row,keys,changed});
+   }
+   for(const {row,keys,changed} of selected){
+     const shared=keys.some(key=>companiesByAddress.get(key).size>1);
+     const needsReason=shared||changed||!row.fields[0].dataset.original;
+     row.label.hidden=!needsReason;
+     row.input.disabled=!needsReason;
+     row.input.required=needsReason;
+     row.hint.textContent=shared?'один адрес указан для разных компаний':'только для этого письма';
+   }
  };
  const update=()=>{
    const count=choices.filter(el=>el.checked).length, letters=count*Number(form.dataset.letters);
@@ -49,6 +81,7 @@
      section.querySelector('.mail-fields').hidden=!el.checked;
      section.querySelectorAll('[data-required]').forEach(field=>{field.required=el.checked});
    });
+   showReasons();
    if(form.elements.reason)form.elements.explanation.required=form.elements.reason.value==='other';
    document.getElementById('mail-count').textContent=count
      ?'СК '+count+' · писем '+letters+(letters>100?' · максимум 100':'')
@@ -139,7 +172,10 @@
      xhr.send(data);
    });
  }
- form.addEventListener('input',event=>{if(event.target!==search)dirty=true});
+ form.addEventListener('input',event=>{
+   if(event.target!==search)dirty=true;
+   if(event.target.matches('[data-original]'))showReasons();
+ });
  form.addEventListener('submit',async event=>{
    if(leaving||!event.submitter){event.preventDefault();return}
    warning.hidden=true;
@@ -151,6 +187,15 @@
        return;
      }
      fileInputs.forEach(disable);
+     // Do not submit all the unchanged company forms when saving a large batch.
+     choices.filter(choice=>!choice.checked).forEach(choice=>{
+       choice.closest('section').querySelectorAll('.mail-fields .variant').forEach(variant=>{
+         const fields=Array.from(variant.querySelectorAll('input:not([type=hidden]),textarea'));
+         if(fields.every(field=>field.value===(field.dataset.original||''))){
+           variant.querySelectorAll('input,textarea').forEach(disable);
+         }
+       });
+     });
      return;
    }
    event.preventDefault();
@@ -167,7 +212,7 @@
        if(input.disabled)continue;
        const files=Array.from(input.files),key=input.name.slice(6);
        if(files.length>5)throw new Error('К одному письму можно добавить до пяти файлов.');
-       if(files.reduce((n,f)=>n+f.size,0)>15*1024*1024)throw new Error('Вложения одного письма превышают 15 МиБ.');
+       if(files.reduce((n,f)=>n+f.size,0)>15*1024*1024)throw new Error('Вложения одного письма превышают 15 МБ.');
        for(const file of files)queue.push({file,key});
        disable(input);
      }
@@ -184,7 +229,7 @@
        receipts.type='hidden';receipts.name='staged';receipts.value=JSON.stringify(staged);
        form.append(receipts);
      }
-     step.textContent='Проверяем адреса и готовим письма для просмотра. Отправка ещё не началась.';
+     step.textContent='Проверяем адреса и готовим письма…';
      meter.removeAttribute('value');
      HTMLFormElement.prototype.submit.call(form);
    }catch(error){

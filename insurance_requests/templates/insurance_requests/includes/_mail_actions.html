@@ -2,7 +2,7 @@
     {% if seized_issues %}
     <div class="rq-note">Перед подготовкой письма исправьте параметры изъятого имущества в заявке.</div>
     {% elif email_update_required %}
-    <div class="rq-note">Условия изменились. Проверьте сохранённый текст или сравните его с новым стандартным письмом.</div>
+    <div class="rq-note">Условия изменились. Проверьте текст письма.</div>
     {% endif %}
     {% if stale_siblings %}
     <div class="rq-note">
@@ -15,7 +15,7 @@
     <div class="rq-mail-actions__row">
         {% if not seized_issues %}
             {% if email_update_required %}
-            <a class="btn btn-primary" href="{% url 'insurance_requests:preview_email' request.pk %}"><i class="bi bi-pencil" aria-hidden="true"></i> Актуализировать письмо</a>
+            <a class="btn btn-primary" href="{% url 'insurance_requests:preview_email' request.pk %}"><i class="bi bi-pencil" aria-hidden="true"></i> Обновить письмо</a>
             {% elif request.email_subject or request.email_body %}
             <a class="btn btn-primary" href="{{ editor_url }}" title="Подготовить отправку в СК"><i class="bi bi-envelope-open" aria-hidden="true"></i> Подготовить письма</a>
             {% else %}
@@ -27,8 +27,8 @@
         {% endif %}
         <a href="{% url 'flow_mail:history' request.pk %}"><i class="bi bi-clock-history" aria-hidden="true"></i> История писем{% if mail_card.unresolved %} · Требуется решение по {{ mail_card.unresolved|length }} СК{% endif %}</a>
     </div>
-    {% if not seized_issues %}
-    <div class="rq-card-sub">{% if mail_card.sending %}Выберите страховщиков и проверьте письма перед отправкой.{% else %}Вам доступен предпросмотр без отправки.{% endif %}</div>
+    {% if not seized_issues and not mail_card.sending %}
+    <div class="rq-card-sub">Доступен предпросмотр без отправки.</div>
     {% endif %}
     {% if mail_card.counts %}
     <div class="rq-card-sub">{% for state,count in mail_card.counts %}{{ state }} · {{ count }}{% if not forloop.last %} &nbsp; / &nbsp; {% endif %}{% endfor %}</div>

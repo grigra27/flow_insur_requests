@@ -10,7 +10,7 @@
       form.dataset.busy = '1';
       form.setAttribute('aria-busy', 'true');
       button.dataset.label = button.textContent;
-      button.textContent = button.value === 'confirm' ? 'Проверяем подтверждение…' : 'Отменяем просмотр…';
+      button.textContent = button.value === 'confirm' ? 'Подтверждаем отправку…' : 'Отменяем просмотр…';
       form.querySelectorAll('button').forEach(el => el.setAttribute('aria-disabled', 'true'));
     });
     window.addEventListener('pageshow', () => {

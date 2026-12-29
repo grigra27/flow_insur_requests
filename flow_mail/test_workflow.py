@@ -122,7 +122,7 @@ class WorkflowFixture(TestCase):
             self.assertNotIn('error', row, row.get('error'))
             data.appendlist('company', str(row['company'].pk))
             for variant in row['variants']:
-                for attr in ['to', 'cc', 'stamp']:
+                for attr in ['to', 'cc', 'stamp', 'defaults']:
                     data[attr + '_' + variant['key']] = variant[attr]
         return ctx, data
 
@@ -205,7 +205,7 @@ class WorkflowTests(WorkflowFixture):
             composer.prepare(self.draft()[0], self.user, data, MultiValueDict())
         self.api.state = 'blocked'
         reply = self.client.get(self.path('editor'))
-        self.assertContains(reply, 'Подбор заблокирован')
+        self.assertContains(reply, 'Проверьте правило и контакты компании в Полисах')
 
     def test_stale_approval_and_revocation(self):
         group = self.prepare()

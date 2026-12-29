@@ -55,10 +55,10 @@ def validate_current(group, user):
                 ready_ids.add(s.pk)
             links = mapping(company, s.branch, group.executor, index=refs)
             if any(letter.content[k] != val for k, val in links.items()):
-                raise Invalid('Изменилось соответствие СК или филиала.')
+                raise Invalid('Изменились настройки компании или филиала. Подготовьте письмо заново.')
             prior = letter.previous if letter.kind == 'retry' else None
             if basis(s, company, letter.kind, prior, index=history) != letter.content['origins'][str(s.pk)]:
-                raise Invalid('Появилась новая операция или изменился статус. Пересмотрите историю.')
+                raise Invalid('Статус изменился. Проверьте историю писем.')
 
 
 def eligible(group, user):
@@ -82,12 +82,12 @@ def confirm(group_id, user, approval, volume=None, *, recipients=None):
         if not actor or not eligible(group, actor):
             raise PermissionDenied
         if approval != approval_id(group):
-            raise Invalid('Просмотр не совпал с выбранной редакцией.')
+            raise Invalid('Письмо изменилось. Откройте его заново.')
         if review_required():
             if recipients != approval:
-                raise Invalid('Проверьте и подтвердите адреса для реальной отправки.')
+                raise Invalid('Подтвердите, что проверили адреса.')
             if invalid_recipients(group.letters.all()):
-                raise Invalid('Адрес .invalid подходит только для просмотра. Укажите рабочий адрес вручную.')
+                raise Invalid('Замените тестовый адрес на рабочий.')
         totals = group.preview['totals']
         if totals['letters'] > 15 and volume != digest(totals):
             raise Invalid('Подтвердите количество писем, объектов, компаний и контрольных копий.')
@@ -95,7 +95,7 @@ def confirm(group_id, user, approval, volume=None, *, recipients=None):
             permissions(group, user, writing=True)
             return group
         if group.state != 'draft' or timezone.now() >= group.expires_at:
-            raise Invalid('Просмотр недоступен или истёк. Подготовьте новый.')
+            raise Invalid('Подготовьте письмо заново. Время на проверку истекло.')
         validate_current(group, actor)
         api = client(group.executor)
         group.confirmed_at = timezone.now()
@@ -156,12 +156,12 @@ def cancel(group, user, operation_id=None):
     if operation_id:
         letter = group.letters.get(pk=operation_id)
         if not group.confirmed_at or letter.state != 'queued':
-            raise Invalid('Отмена доступна только до начала передачи.')
+            raise Invalid('Письмо уже отправляется. Отменить отправку нельзя.')
         api.cancel_operation(str(operation_id), dict(actor_id=user.pk))
         refresh(group)
     else:
         if group.confirmed_at or group.state != 'draft':
-            raise Invalid('Отмена этого просмотра уже недоступна.')
+            raise Invalid('Отменить отправку уже нельзя.')
         api.cancel_draft(str(group.pk), dict(actor_id=user.pk))
         with transaction.atomic():
             saved = Dispatch.objects.select_for_update().get(pk=group.pk)

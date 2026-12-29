@@ -19,34 +19,33 @@
 </section>
 {% endfor %}
 {% if edits %}
-<details class="sheet"><summary>Мои черновики и редакции текста · {{ edits|length }}</summary>
-  <div class="muted">Здесь хранятся тексты. При повторной проверке выберите адресатов и приложите дополнительные файлы заново.</div>
+<details class="sheet"><summary>Мои черновики · {{ edits|length }}</summary>
+  <div class="muted">В черновике сохраняется только текст. Заново выберите получателей и дополнительные файлы.</div>
   {% for edit in edits %}
     <details class="variant"><summary>{{ edit.saved_at|date:'d.m.Y H:i:s' }} МСК</summary>
-      {% if edit.fields.kind != 'retry' %}<a href="{% url 'flow_mail:editor' origin.pk %}?saved={{ edit.pk }}&amp;mode={{ edit.mode }}&amp;kind={{ edit.fields.kind }}">Открыть редакцию и проверить адреса заново</a>{% endif %}
-      {% for field,value in edit.fields.items %}{% if value and field != 'kind' %}<pre>{{ value }}</pre>{% endif %}{% endfor %}
+      {% if edit.fields.kind != 'retry' %}<a href="{% url 'flow_mail:editor' origin.pk %}?saved={{ edit.pk }}&amp;mode={{ edit.mode }}&amp;kind={{ edit.fields.kind }}">Открыть черновик</a>{% endif %}
+      {% include 'flow_mail/_draft.html' with fields=edit.fields only %}
     </details>
   {% endfor %}
 </details>
 {% endif %}
 <section class="sheet" id="mail-letters">
-  <h2><i class="bi bi-clock-history" aria-hidden="true"></i> Письма и просмотры</h2>
-  <p class="muted decline-guide">Для повтора после отказа откройте письмо со статусом «Отказ» или «Частично». В результате видно, какие адреса приняты. При неизвестном результате сначала нужна сверка.</p>
+  <h2><i class="bi bi-clock-history" aria-hidden="true"></i> Письма и проверки</h2>
+  <p class="muted decline-guide">Откройте письмо со статусом «Не отправлено» или «Отправлено не всем».</p>
   {% for letter in letters %}
     <div class="history-item variant">
       <div class="message-title">
         <a href="{% url 'flow_mail:detail' letter.dispatch_id %}">{% mail_logo letter.company_name %} <b>{{ letter.company_name }}</b> · {{ letter.get_kind_display }}</a>
-        <span class="state {{ letter.state }}">{{ letter.get_state_display }}</span>
+        <span class="state {{ letter.history_state }}">{{ letter.history_label }}</span>
       </div>
-      <div class="muted">{{ letter.dispatch.created_at|date:'d.m.Y H:i' }} МСК · сотрудник № {{ letter.dispatch.actor_id }}</div>
+      <div class="muted">{{ letter.dispatch.created_at|date:'d.m.Y H:i' }} МСК · {{ letter.actor_name }}</div>
       {% if letter.state == 'failed' or letter.state == 'partial' %}
-        <a class="text-action" href="{% url 'flow_mail:detail' letter.dispatch_id %}#letter-{{ letter.pk }}">Проверить результат и возможность повтора после отказа <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        <a class="text-action" href="{% url 'flow_mail:detail' letter.dispatch_id %}#letter-{{ letter.pk }}">Проверить адреса и повторить отправку <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
       {% endif %}
       {% if letter.dispatch.issue %}<div class="text-danger">{{ letter.dispatch.issue|mail_issue }}</div>{% endif %}
-      <details class="info-line"><summary>Номер операции</summary>{{ letter.pk }}</details>
     </div>
   {% empty %}<div class="muted">Писем пока нет.</div>{% endfor %}
-  {% for item in marks %}<div class="variant">Отправлено из внешней почты · сотрудник № {{ item.actor_id }} · {{ item.created_at|date:'d.m.Y H:i' }} МСК</div>{% endfor %}
-  {% for item in decisions %}<div class="variant">{% mail_logo item.company %} {{ item.company }} · {{ item.get_reason_display }} {{ item.explanation }} · {{ item.closed_at|date:'d.m.Y H:i' }} МСК · сотрудник № {{ item.actor_id|default:'—' }}</div>{% endfor %}
+  {% for item in marks %}<div class="variant">Отправлено из внешней почты · {{ item.actor_name }} · {{ item.created_at|date:'d.m.Y H:i' }} МСК</div>{% endfor %}
+  {% for item in decisions %}<div class="variant">{% mail_logo item.company %} {{ item.company }} · {{ item.description }} {{ item.explanation }} · {{ item.closed_at|date:'d.m.Y H:i' }} МСК{% if item.actor_name %} · {{ item.actor_name }}{% endif %}</div>{% endfor %}
 </section>
 {% endblock %}

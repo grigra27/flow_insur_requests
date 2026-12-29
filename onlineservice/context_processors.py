@@ -5,7 +5,6 @@ from django.db.models import Count
 from django.urls import NoReverseMatch, reverse
 
 from core.text import plural_form as _plural
-from insurance_requests.decorators import can_view_mail_analytics
 
 def _safe_reverse(route_name):
     """Resolve URL name safely for template navigation items."""
@@ -134,7 +133,7 @@ SECTION_CONFIG = {
 
 # Пункты меню, скрытые от не-администраторов. Раздел «Аналитика» виден всем: страница «Сотрудники»
 # остаётся в меню, но сама закрыта декоратором admin_required и показывает «Доступ запрещен».
-ADMIN_ONLY_ROUTES = set()
+ADMIN_ONLY_ROUTES = {'summaries:analytics_mail'}
 
 
 SUPERUSER_ONLY_ROUTES = set()
@@ -160,8 +159,8 @@ SECTION_ROUTE_OVERRIDES = {
 
 PAGE_LABELS = {
     ('flow_mail', 'editor'): 'Письма страховщикам',
-    ('flow_mail', 'retry'): 'Повторная отправка',
-    ('flow_mail', 'history'): 'История отправок',
+    ('flow_mail', 'retry'): 'Повтор после ошибки',
+    ('flow_mail', 'history'): 'История писем',
     ('flow_mail', 'detail'): 'Проверка и отправка',
     ('flow_mail', 'action'): 'Состояние отправки',
     ('insurance_requests', 'request_list'): 'Список заявок',
@@ -400,15 +399,12 @@ def navigation_context(request):
     user_has_admin_access = _has_admin_navigation_access(getattr(request, 'user', None))
     user_has_superuser_access = _has_superuser_navigation_access(getattr(request, 'user', None))
 
-    show_mail = can_view_mail_analytics(getattr(request, 'user', None), admin_group=user_has_admin_access)
     main_items = []
     for item in MAIN_NAV_ITEMS:
         if item.get('requires_admin') and not user_has_admin_access:
             continue
         children = []
         for child_label, child_route in item.get('children', []):
-            if child_route == 'summaries:analytics_mail' and not show_mail:
-                continue
             if child_route in ADMIN_ONLY_ROUTES and not user_has_admin_access:
                 continue
             if child_route in SUPERUSER_ONLY_ROUTES and not user_has_superuser_access:
@@ -435,8 +431,6 @@ def navigation_context(request):
 
     section_items = []
     for label, route_name in section['links']:
-        if route_name == 'summaries:analytics_mail' and not show_mail:
-            continue
         if route_name in ADMIN_ONLY_ROUTES and not user_has_admin_access:
             continue
         if route_name in SUPERUSER_ONLY_ROUTES and not user_has_superuser_access:
@@ -470,6 +464,8 @@ def navigation_context(request):
     breadcrumbs = []
     total = len(breadcrumb_template)
     for index, (label, route_name) in enumerate(breadcrumb_template, start=1):
+        if route_name in ADMIN_ONLY_ROUTES and not user_has_admin_access:
+            continue
         is_active = index == total
         url = '' if is_active or not route_name else _safe_reverse(route_name)
         if url and url != '#' and crumb_query:

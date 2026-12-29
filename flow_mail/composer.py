@@ -22,7 +22,7 @@ from .ledger import History, basis
 from .models import Dispatch, Item, Letter
 from .policy import (
     Invalid, addresses, authorize, changed_labels, check_members, client, digest, mappings, ready, resolve,
-    manual_recipient, snapshots as source_snapshots,
+    can_send, manual_recipient, review_required, snapshots as source_snapshots,
 )
 
 RESEND_REASONS = {
@@ -78,11 +78,11 @@ def plan(user, origin, mode, kind, previous=None, *, only=None):
     """Also rebuilt at POST. No client-supplied IDs or address-book versions are trusted."""
     authorize(user, [origin], writing=True)
     if kind not in dict(Letter.KINDS) or (kind == 'reminder' and mode != 'single'):
-        raise Invalid('Недопустимый режим письма.')
+        raise Invalid('Выберите тип письма.')
     if kind == 'retry' and not previous:
         raise Invalid('Сначала выберите отклонённое письмо.')
     if previous and (('batch_common' if previous.dispatch.mode == 'batch_common' else 'single') != mode or kind != 'retry'):
-        raise Invalid('Режим повтора не совпадает с предыдущим.')
+        raise Invalid('Для повтора откройте исходное письмо в истории.')
     sources = [origin] if mode == 'single' else batch_members(origin)
     authorize(user, sources, writing=True)
     check_members(sources, mode)
@@ -151,10 +151,11 @@ def plan(user, origin, mode, kind, previous=None, *, only=None):
                 initial = retry_addresses(previous) if previous else route
                 if manual:
                     initial = dict(to=[], cc=[])
+                to, cc = ', '.join(initial['to']), ', '.join(initial['cc'])
                 row['variants'].append(dict(
                     key=key, text=text, route=route, origins=origins,
-                    to=', '.join(initial['to']), cc=', '.join(initial['cc']),
-                    stamp=digest([origin.pk, user.pk, executor, mode, kind, origins, route,
+                    to=to, cc=cc, original_to=to, original_cc=cc, defaults=digest([to, cc]),
+                    stamp=digest([origin.pk, user.pk, executor, mode, kind, origins, route, manual,
                                   [snapshots[s.pk][0] for s in group]]),
                 ))
         except (Invalid, MailError) as exc:
@@ -178,7 +179,7 @@ def make_operation(ctx, row, variant, post):
     kind, previous = ctx['kind'], ctx['previous']
     key, text, route = variant['key'], variant['text'], variant['route']
     if post.get('stamp_' + key) != variant['stamp']:
-        raise Invalid('Изменились условия, правила, адреса или история. Проверьте новую редакцию.')
+        raise Invalid('Данные изменились. Ещё раз проверьте письмо и адреса.')
     subject = post.get('subject_' + key) or post.get('subject_' + text['key'], '')
     body = post.get('body_' + key) or post.get('body_' + text['key'], '')
     subject, body = checked_text(subject, body)
@@ -190,9 +191,9 @@ def make_operation(ctx, row, variant, post):
     if previous:
         if (dict(to=to, cc=cc) != retry_addresses(previous) or subject != text['subject']
                 or body != text['body']):
-            raise Invalid('Повтор отклонённых получателей не допускает изменения письма.')
+            raise Invalid('При повторе после ошибки письмо и адреса должны остаться прежними.')
     elif (changed or ctx.get('manual_recipient')) and not override:
-        raise Invalid('Укажите основание разовой адресации.')
+        raise Invalid('Укажите причину выбора адресов.')
     reason, explanation = REASONS.get(kind), ''
     if kind == 'resend':
         reason, explanation = post.get('reason'), post.get('explanation', '').strip()
@@ -202,7 +203,7 @@ def make_operation(ctx, row, variant, post):
     if kind == 'quote':
         current_to = {digest(address.casefold()) for address in to}
         if any(root.get('refused') and current_to.issubset(root['refused']) for root in roots):
-            raise Invalid('Исправьте адрес «Кому» или выберите в истории повтор после отказа.')
+            raise Invalid('Исправьте адрес «Кому» или выберите в истории повтор после ошибки.')
     prior = next((r['previous'] for r in roots if r['previous']), None)
     return dict(
         operation_id=str(uuid.uuid4()), kind=kind, to=to, cc=cc, override_reason=override,
@@ -281,7 +282,7 @@ class Uploads:
         if len(extras) + len(staged) > 5:
             raise Invalid('К письму можно добавить до пяти файлов сверх комплекта.')
         if sum(f['size_bytes'] for f in staged) + sum(f.size for f in extras) > MAX_FILE_BYTES:
-            raise Invalid('Вложения одного письма превышают 15 МиБ.')
+            raise Invalid('Вложения одного письма превышают 15 МБ.')
         result = []
         if self.ctx['kind'] != 'reminder':
             batch = len(group) > 1
@@ -295,7 +296,7 @@ class Uploads:
                                        lambda s=source, sid=summary_id: make_xlsx(s, sid)))
         for extra in extras:
             if extra.size > MAX_FILE_BYTES:
-                raise Invalid('Файл больше 15 МиБ.')
+                raise Invalid('Файл больше 15 МБ.')
             data = extra.read(MAX_FILE_BYTES + 1)
             self.check_originals(self.ctx['sources'], extra.name, len(data), sha256(data).hexdigest())
             result.append(self.put(('extra', id(extra)), 'extra', refs, extra.name, lambda: data))
@@ -306,7 +307,7 @@ class Uploads:
         if len({f['filename'].casefold() for f in result}) != len(result):
             raise Invalid('Имена файлов внутри письма должны различаться.')
         if sum(f['size_bytes'] for f in result) > MAX_FILE_BYTES:
-            raise Invalid('Вложения одного письма превышают 15 МиБ.')
+            raise Invalid('Вложения одного письма превышают 15 МБ.')
         return result
 
 
@@ -315,21 +316,21 @@ def verify_preview(dispatch, preview, planned):
                   objects=len({i['request_id'] for _, _, op, _ in planned for i in op['items']}), bcc=0)
     by_id = {op['operation_id']: op for op in preview['operations']}
     if len(preview['operations']) != len(planned) or not preview['preview_token']:
-        raise Invalid('Итог неполный.')
+        raise Invalid('Не удалось проверить все письма. Повторите подготовку.')
     for _, _, op, files in planned:
         item = by_id.get(op['operation_id'])
         if not item or any(item[k] != op[k] for k in ('to', 'cc', 'items', 'kind', 'insurer_ref', 'branch_ref')):
-            raise Invalid('Состав просмотра не совпал с подготовленным комплектом.')
+            raise Invalid('Письма изменились. Подготовьте их заново.')
         signature = lambda f: (f['filename'], f['sha256'], f['size_bytes'], f['role'], f['request_refs'])
         if sorted(map(signature, files)) != sorted(map(signature, item['files'])):
             raise Invalid('Не совпал состав вложений.')
         if item['mime_size_bytes'] > 22 * 1024 * 1024:
-            raise Invalid('Размер сформированного письма превышает 22 МиБ.')
+            raise Invalid('Размер сформированного письма превышает 22 МБ.')
         if item['bcc_count'] != 1 and not (op['kind'] == 'retry' and item['bcc_count'] == 0):
             raise Invalid('Не подтверждена контрольная копия.')
         totals['bcc'] += item['bcc_count']
     if totals != preview['totals'] or preview['group_id'] != str(dispatch.pk):
-        raise Invalid('Не совпадает объём отправки.')
+        raise Invalid('Количество писем или получателей изменилось. Проверьте их ещё раз.')
     return by_id
 
 
@@ -338,7 +339,7 @@ def prepare(ctx, user, post, files):
     selected = post.getlist('company')
     rows = [r for r in ctx['rows'] if str(r['company'].pk) in selected]
     if len(selected) != len(rows) or not rows or any(row.get('error') for row in rows):
-        raise Invalid('Выберите доступные СК и устраните ошибки у всех отмеченных компаний.')
+        raise Invalid('Выберите компании и проверьте отмеченные ошибки.')
     if sum(len(r['variants']) for r in rows) > 100:
         raise Invalid('В одной группе допускается от 1 до 100 писем.')
     group = Dispatch(actor_id=user.pk, origin_id=ctx['origin'].pk, executor=ctx['executor'], mode=ctx['mode'])
@@ -355,7 +356,7 @@ def prepare(ctx, user, post, files):
                     company_id = row['company'].pk
                     entries[company_id] = entries.get(company_id, True) and bool(op['override_reason'])
                     if len(entries) > 1 and not all(entries.values()):
-                        raise Invalid('Одинаковый адрес у разных СК. Укажите основание для каждой СК.')
+                        raise Invalid('Один адрес указан у разных компаний. Укажите причину для каждой из них.')
                 candidates.append((row, variant, op))
             except Invalid as exc:
                 raise Invalid(f"{row['company']}, объект № {variant['text']['sources'][0].item_no or 1}. {exc}") from None
@@ -378,7 +379,7 @@ def prepare(ctx, user, post, files):
     group.preview['sender_name'] = preview.get('sender_name', '')
     if ctx.get('editor_id'):
         group.preview['editor_id'] = str(ctx['editor_id'])
-    if manual_recipient(user):
+    if review_required() and can_send(user):
         # Keep the existing signed preview key, including for current staff.
         group.preview['owner_review'] = user.pk
     group.revision = preview['revision']

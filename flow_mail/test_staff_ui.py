@@ -33,17 +33,17 @@ class StaffMailUITests(WorkflowFixture):
         self.assertFalse(self.api.confirmed)
 
     @override_settings(FLOW_MAIL_REVIEW_REQUIRED=True)
-    def test_manual_staff_mode_and_choice_explanations(self):
+    def test_staff_address_book_and_choice_explanations(self):
         editor = self.client.get(self.path('editor'))
         for label in ('Новое письмо', 'Повторная отправка', 'Изменение условий',
-                      'Напоминание', 'Повтор после отказа', 'История писем'):
+                      'Напоминание', 'Повтор после ошибки', 'История писем'):
             self.assertContains(editor, label)
         self.assertContains(editor, 'rows="19"')
         self.assertContains(editor, 'rows="13"')
         self.assertContains(editor, 'Развернуть текст')
-        self.assertContains(editor, 'Реальная отправка')
-        self.assertNotContains(editor, 'recipient2000@example.invalid')
-        self.assertNotContains(editor, '<datalist')
+        self.assertNotContains(editor, 'Реальная отправка')
+        self.assertContains(editor, 'recipient2000@example.invalid')
+        self.assertContains(editor, '<datalist')
         self.assertNotContains(editor, 'value="confirm"')
         self.assertFalse(self.api.confirmed)
 

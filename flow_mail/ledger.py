@@ -137,7 +137,7 @@ def reminder_check(source, company, now=None):
         raise Invalid('Ответ уже получен.')
     if required(source, company) or source.additional_data.get('email_update_required') or (
             source.additional_data.get('quote_resend_required') and not unresolved(source).exists()):
-        raise Invalid('Сначала решите вопрос об изменении условий.')
+        raise Invalid('Условия изменились. Откройте историю писем и выберите действие.')
     return event_id(row)
 
 
@@ -183,7 +183,7 @@ def basis(source, company, kind, previous=None, *, index=None):
     index = index or History([source.pk], [company.pk])
     key = source.pk, company.pk
     if key in index.active:
-        raise Invalid('По этой заявке и СК уже есть незавершённое письмо. Откройте историю.')
+        raise Invalid('Отправка ещё не завершена. Проверьте историю писем.')
     accepted = index.accepted.get(key)
     latest = index.latest.get(key)
     # Cancelled previews do not replace the last attempt, but still invalidate older approvals.
@@ -195,26 +195,26 @@ def basis(source, company, kind, previous=None, *, index=None):
         event = reminder_check(source, company)
     elif kind == 'quote':
         if accepted or need or event:
-            raise Invalid('Эта СК уже запрошена. Выберите обновление или осознанный повтор.')
+            raise Invalid('Запрос уже был. Выберите «Повторная отправка» или «Изменение условий».')
         if attempt and attempt.letter.state == 'failed':
             letter = attempt.letter
             recipients = letter.result.get('recipients', [])
             primary = {r['address'] for r in recipients if r['role'] == 'to'}
             if (not primary or primary != set(letter.content['to'])
                     or any(r.get('state') not in ('rejected', 'not_sent') for r in recipients)):
-                raise Invalid('Для нового запроса нужна сверка отказа по всем основным получателям.')
+                raise Invalid('Нужна проверка предыдущей отправки. Обратитесь к администратору.')
             if attempt.terms_revision == revision(source):
                 refused = sorted(digest(address.casefold()) for address in primary)
     elif kind == 'update':
         if not need or need.terms_revision != revision(source):
-            raise Invalid('Нет ожидающего обновления для этой версии.')
+            raise Invalid('Для этой компании нет новых условий.')
         event = event or f'decision:{need.pk}'
     elif kind == 'resend':
         if not accepted or accepted.terms_revision != revision(source) or need:
-            raise Invalid('Повтор доступен для ранее принятой текущей редакции.')
+            raise Invalid('Этой компании ещё не отправляли текущие условия.')
     elif kind == 'retry':
         if not previous or not attempt or attempt.letter_id != previous.pk or previous.state not in ('failed', 'partial'):
-            raise Invalid('Повтор допустим только после подтверждённого отказа.')
+            raise Invalid('Повторите отправку из последнего письма с ошибкой.')
         if attempt.terms_revision != revision(source):
             raise Invalid('Условия изменились. Перепроверьте заявку.')
         if previous.purpose == 'reminder':
@@ -297,7 +297,7 @@ def observe(letter_id, result):
     letter.checked_at = timezone.now()
     seq = result.get('change_seq')
     if type(seq) is not int or seq < 0:
-        raise Invalid('Некорректная версия состояния.')
+        raise Invalid('Не удалось обновить статус письма.')
     if seq <= letter.change_seq or letter.state in (*SUCCESS, 'cancelled', 'expired', 'failed'):
         letter.save(update_fields=['checked_at'])
         return letter

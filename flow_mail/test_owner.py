@@ -140,7 +140,7 @@ class StaffReviewTests(WorkflowFixture):
     def review(self, target='selected@example.test'):
         ctx, data = self.draft()
         v = ctx['rows'][0]['variants'][0]
-        self.assertEqual((v['to'], v['cc']), ('', ''))
+        self.assertEqual((v['to'], v['cc']), ('recipient2000@example.invalid', ''))
         data['to_' + v['key']] = target
         data['override_' + v['key']] = 'Проверка сотрудником'
         response = self.client.post(self.path('editor'), data.dict())

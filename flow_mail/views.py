@@ -28,6 +28,7 @@ from insurance_requests.models import InsuranceRequest
 from . import composer, dispatch, ledger, staging
 from .attachments import validate_file
 from .client import MailError
+from .display import describe_history
 from .models import Decision, Dispatch, ExternalMark, Item, Letter, SavedEdit
 from .policy import (
     Invalid, allowed, authorize, can_send, check_members, client, digest, fetch, manual_recipient,
@@ -45,6 +46,14 @@ def card(user, source):
                 unresolved=ledger.unresolved(source), reasons=Decision.REASONS)
 
 
+def mail_problem(exc):
+    if exc.code in ('route_changed', 'route_blocked', 'invalid_route', 'recipient_forbidden'):
+        return 'Проверьте адреса в Полисах и откройте письмо заново.'
+    if exc.code in ('recipient_limit', 'duplicate_recipient', 'invalid_recipient', 'missing_to'):
+        return 'Проверьте адреса в полях «Кому» и «Копия».'
+    return 'Не удалось подготовить письмо. Попробуйте ещё раз.'
+
+
 def editor_fields(ctx, submitted):
     for text in ctx['texts']:
         for field in ('subject', 'body'):
@@ -53,8 +62,23 @@ def editor_fields(ctx, submitted):
         if hasattr(submitted, 'getlist'):
             row['checked'] = not row.get('error') and str(row['company'].pk) in submitted.getlist('company')
         for variant in row['variants']:
-            for field in ('subject', 'body', 'to', 'cc', 'override'):
+            for field in ('subject', 'body'):
                 variant[field] = submitted.get(field + '_' + variant['key'], variant.get(field, ''))
+            key = variant['key']
+            if ctx['previous'] or 'to_' + key not in submitted:
+                continue
+            # This hint is for redisplay only. prepare() always verifies the
+            # server's stamp and compares recipients with the live rule.
+            to, cc = submitted['to_' + key], submitted.get('cc_' + key, '')
+            defaults = submitted.get('defaults_' + key)
+            reason = submitted.get('override_' + key, '')
+            if submitted.get('stamp_' + key) != variant['stamp']:
+                # Refresh untouched automatic fields together. An old manual
+                # pilot form can still contain a deliberately entered address.
+                untouched = defaults == digest([to, cc]) if defaults else not reason.strip()
+                if untouched and defaults != variant['defaults']:
+                    continue
+            variant.update(to=to, cc=cc, override=reason)
 
 
 @transaction.atomic
@@ -67,7 +91,7 @@ def save_source(request, pk, kind, mode):
     source = fetch([pk], request.user, lock=True, writing=True)[pk]
     ready(source)
     if request.POST.get('source_version') != snapshot(source)[0]['request_revision']:
-        raise Invalid('Заявка или письмо изменились. Ваша редакция сохранена в истории. Сверьте тексты.')
+        raise Invalid('Заявка или письмо изменились. Сравните тексты.')
     source.email_subject, source.email_body = composer.checked_text(
         request.POST.get(f'subject_{pk}', ''), request.POST.get(f'body_{pk}', ''))
     _mark_email_current(source)
@@ -94,7 +118,9 @@ def restore_review(request, ctx, key):
     if edit.fields['kind'] != ctx['kind'] or ctx['previous']:
         raise Http404
     saved = {}
+    had_extras = False
     for letter in group.letters.prefetch_related('items'):
+        had_extras |= any(f.get('role') == 'extra' for f in letter.content['manifest']['files'])
         items = sorted(letter.items.all(), key=lambda item: item.position)
         for item in items:
             if (item.request_id not in ctx['snapshots']
@@ -108,10 +134,18 @@ def restore_review(request, ctx, key):
             if content:
                 if not ctx['manual_recipient'] or group.preview.get('owner_review') == request.user.pk:
                     row['checked'] = not row.get('error')
-                    variant.update(to=', '.join(content['to']), cc=', '.join(content['cc']),
-                                   override=content['override_reason'])
+                    # An explicit override is one complete set of recipients.
+                    # Never mix a manual To with a new automatic Cc.
+                    if ctx['manual_recipient'] or any(
+                            content[role] != content.get('original_' + role) for role in ('to', 'cc')):
+                        variant.update(to=', '.join(content['to']), cc=', '.join(content['cc']),
+                                       override=content['override_reason'])
+                    elif variant['route']['route_revision'] == content['route_revision']:
+                        variant['override'] = content['override_reason']
     if saved:
         raise Invalid('Состав доступных компаний изменился. Проверьте получателей заново.')
+    if had_extras:
+        messages.info(request, 'Дополнительные файлы нужно приложить заново.')
     return edit.fields
 
 
@@ -169,7 +203,7 @@ def editor(request, pk, previous_id=None):
         if request.method == 'POST' and params.get('save') == 'source':
             origin = save_source(request, pk, kind, mode)
             base['origin'] = origin
-            messages.success(request, 'Текст сохранён в заявке. Проверьте адреса и приложите дополнительные файлы заново.')
+            messages.success(request, 'Текст сохранён в заявке.')
         only = None
         if request.method == 'POST' and not params.get('save') and params.getlist('company'):
             selection = params.getlist('company')
@@ -185,7 +219,7 @@ def editor(request, pk, previous_id=None):
             base['saved'] = saved
             if params.get('save'):
                 if params['save'] != 'source':
-                    messages.success(request, 'Редакция сохранена. Повторно проверьте получателей и приложите файлы.')
+                    messages.success(request, 'Черновик сохранён.')
             else:
                 staging.claim(request, ctx)
                 ctx['editor_id'] = saved.pk
@@ -196,7 +230,6 @@ def editor(request, pk, previous_id=None):
             editor_fields(ctx, fields)
         elif params.get('edit'):
             fields = restore_review(request, ctx, params['edit'])
-            messages.info(request, 'Редакция открыта. Проверьте получателей и приложите дополнительные файлы заново.')
         else:
             fields = {}
         base.update(selected_reason=fields.get('reason', ''), explanation=fields.get('explanation', ''))
@@ -207,7 +240,7 @@ def editor(request, pk, previous_id=None):
         base['stale_sources'] = [s for s in members if s.additional_data.get('email_update_required')]
         base.update(selected_reason=params.get('reason', ''), explanation=params.get('explanation', ''))
         base.update(error=str(exc) if isinstance(exc, Invalid) else
-                    'Не удалось проверить отправку. Проверьте подключение и комплект. Код ' + exc.code,
+                    mail_problem(exc),
                     saved=saved)
         if 'ctx' in locals():
             base.update(ctx)
@@ -301,11 +334,13 @@ def history(request, pk):
     visible = [letter for letter in letters if by_group[letter.dispatch_id]
                and by_group[letter.dispatch_id] <= visible_ids]
     edits = [edit for edit in edits if edit.item_ids and set(edit.item_ids) <= visible_ids]
+    marks = list(ExternalMark.objects.filter(request_id=pk).order_by('-created_at'))
+    decisions = list(Decision.objects.filter(request_id=pk, closed_at__isnull=False).select_related('company'))
+    describe_history(visible, marks, decisions)
     return render(request, 'flow_mail/history.html', dict(
         origin=origin, letters=visible, edits=edits, card=card(request.user, origin),
         review_required=review_required(), sending=can_send(request.user),
-        marks=ExternalMark.objects.filter(request_id=pk).order_by('-created_at'),
-        decisions=Decision.objects.filter(request_id=pk, closed_at__isnull=False).select_related('company'),
+        marks=marks, decisions=decisions,
     ))
 
 

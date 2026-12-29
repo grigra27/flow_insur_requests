@@ -20,10 +20,7 @@
       {% if origin %}<div class="context">{{ origin.client_name }}{% if origin.object_display_name and origin.client_name %} · {% endif %}{{ origin.object_display_name }}</div>{% endif %}
     </div>
     {% block mail_mode %}
-      {% if not sending %}<div class="mode"><i class="bi bi-eye" aria-hidden="true"></i> <span><b>Только просмотр.</b> Отправка отключена.</span></div>
-      {% elif review_required %}
-        <div class="mode live"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i><span><b>Реальная отправка</b> {% if kind == 'reminder' or letters.0.purpose == 'reminder' %}Проверьте адреса перед отправкой напоминания.{% else %}Когда почтовый сервер примет письмо, статус заявки обновится.{% endif %}</span></div>
-      {% endif %}
+      {% if not sending %}<div class="mode"><i class="bi bi-eye" aria-hidden="true"></i> Только просмотр</div>{% endif %}
     {% endblock %}
   </header>
   {% block mail_content %}{% endblock %}
