@@ -8,6 +8,10 @@ InsFlow — Django service for an online insurance broker. Handles the full life
 
 UI, model labels, status names, and most user-facing strings are in **Russian** (Cyrillic). Preserve existing Cyrillic verbose names and choice labels — do not anglicize them.
 
+## Digital employees and Flow reads
+
+Start with [Flow MCP Lite](docs/FLOW_MCP.md) for cross-application reads and new digital employees. Check the authorized client’s `tools/list` before adding an integration. Preserve unknowns and pagination, use synthetic records in tests, and verify compatibility with the separate reader when changing requests, summaries, handoff, card URLs or deployment. MCP has no write or mail operations.
+
 ## Tech stack
 
 - PostgreSQL in prod, SQLite for local dev (toggled via `DB_ENGINE`)
