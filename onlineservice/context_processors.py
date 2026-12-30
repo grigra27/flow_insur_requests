@@ -71,6 +71,7 @@ MAIN_NAV_ITEMS = [
         'label': 'Письма',
         'icon': 'bi-envelope',
         'route': 'summaries:mail_outbox',
+        'nav_style': 'secondary',
         'match_app': 'summaries',
         'include_urls': set(MAIL_PAGE_LABELS),
         'requires_user': True,
@@ -79,6 +80,7 @@ MAIN_NAV_ITEMS = [
         'label': 'Аналитика',
         'icon': 'bi-bar-chart-line',
         'route': 'summaries:analytics',
+        'nav_style': 'secondary',
         'match_app': 'summaries',
         'include_urls': {
             'analytics',

@@ -651,6 +651,10 @@ a.app-crumbs__item:hover {
         align-self: stretch;
     }
 
+    .app-nav-links + .app-nav-links {
+        margin-top: 0.6rem;
+    }
+
     .app-nav-right {
         flex-wrap: wrap;
         margin: 0.75rem 0 0;

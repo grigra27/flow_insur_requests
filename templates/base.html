@@ -57,21 +57,23 @@
             </button>
 
             <div class="collapse navbar-collapse" id="navbarNav">
-                <ul class="navbar-nav app-nav-links">
-                    {% for item in app_navigation.main_items %}
-                        {% if item.nav_style != 'action' %}
+                {% regroup app_navigation.main_items by nav_style as nav_groups %}
+                {% for group in nav_groups %}
+                    {% if group.grouper != 'action' %}
+                    <ul class="navbar-nav app-nav-links" aria-label="{% if group.grouper == 'secondary' %}Письма и аналитика{% else %}Заявки, своды и сделки{% endif %}">
+                        {% for item in group.list %}
                             {% if item.children %}
                                 <li class="nav-item dropdown">
                                     <a class="nav-link dropdown-toggle {% if item.active %}active{% endif %}"
                                        href="{{ item.url }}"
-                                       id="navbarDropdown{{ forloop.counter }}"
+                                       id="navbarDropdown{{ forloop.parentloop.counter }}-{{ forloop.counter }}"
                                        role="button"
                                        data-bs-toggle="dropdown"
                                        aria-expanded="false"
                                        {% if item.active %}aria-current="page"{% endif %}>
                                         <i class="bi {{ item.icon }}"></i> {{ item.label }}
                                     </a>
-                                    <ul class="dropdown-menu app-dropdown" aria-labelledby="navbarDropdown{{ forloop.counter }}">
+                                    <ul class="dropdown-menu app-dropdown" aria-labelledby="navbarDropdown{{ forloop.parentloop.counter }}-{{ forloop.counter }}">
                                         {% for child in item.children %}
                                             <li>
                                                 <a class="dropdown-item {% if child.active %}active{% endif %}" href="{{ child.url }}">{{ child.label }}</a>
@@ -88,9 +90,10 @@
                                     </a>
                                 </li>
                             {% endif %}
-                        {% endif %}
-                    {% endfor %}
-                </ul>
+                        {% endfor %}
+                    </ul>
+                    {% endif %}
+                {% endfor %}
 
                 {% if user.is_authenticated %}
                     <div class="app-nav-right">
