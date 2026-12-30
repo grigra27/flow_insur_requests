@@ -163,7 +163,8 @@ def detail(user, pk):
     for role, label in [('to', 'Кому'), ('cc', 'Копия')]:
         for address in manifest.get(role, []):
             result = results.get((role, address), {})
-            recipients.append(dict(role=label, address=address, state=result.get('state')))
+            recipients.append(dict(role=label, address=address, state=result.get('state'),
+                                   name=letter.recipient_names.get(address.casefold())))
     return dict(
         info, subject=manifest['subject'], body=manifest['body'], recipients=recipients,
         files=[(f['filename'], f['size_bytes']) for f in manifest.get('files', [])],

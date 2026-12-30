@@ -142,6 +142,8 @@ def plan(user, origin, mode, kind, previous=None, *, only=None):
         row.update(past_letters=list(prior_letters.values()), changes=changes)
         try:
             routes = {branch: resolve(api, company, branch, executor, index=links) for branch in branches}
+            # A contact rename must not affect the route stamp or invalidate uploads.
+            names = {branch: route.pop('recipient_names', {}) for branch, route in routes.items()}
             row['available'] = not manual and all(r['state'] == 'ready' for r in routes.values())
             for text in texts:
                 group = text['sources']
@@ -154,6 +156,9 @@ def plan(user, origin, mode, kind, previous=None, *, only=None):
                 to, cc = ', '.join(initial['to']), ', '.join(initial['cc'])
                 row['variants'].append(dict(
                     key=key, text=text, route=route, origins=origins,
+                    recipient_names={} if manual else names[group[0].branch],
+                    contact_options=[] if manual or previous else list(dict.fromkeys(
+                        [*route['contacts'], *route['to'], *route['cc']])),
                     to=to, cc=cc, original_to=to, original_cc=cc, defaults=digest([to, cc]),
                     stamp=digest([origin.pk, user.pk, executor, mode, kind, origins, route, manual,
                                   [snapshots[s.pk][0] for s in group]]),
@@ -391,6 +396,12 @@ def prepare(ctx, user, post, files):
             company = row['company']
             facts = dict(op, manifest=manifest, original_to=variant['route']['to'], original_cc=variant['route']['cc'],
                          origins={str(k): val for k, val in variant['origins'].items()})
+            # Keep only the selected contacts as seen at preview. These labels
+            # stay in the local history, outside the executor request and MIME.
+            selected_names = {addr.casefold(): variant['recipient_names'][addr.casefold()]
+                              for addr in (*op['to'], *op['cc']) if addr.casefold() in variant['recipient_names']}
+            if selected_names:
+                facts['recipient_names'] = selected_names
             letter = Letter(
                 id=op['operation_id'], dispatch=group, company=company, company_name=company.display_name,
                 kind=op['kind'], purpose=ctx['previous'].purpose if ctx['previous'] else op['kind'],

@@ -1,7 +1,37 @@
 """Russian labels shared by the outgoing mail screens."""
+import re
+
 from django import template
 
 register = template.Library()
+
+
+@register.filter
+def contact_name(address, names):
+    return names.get(address.strip().casefold(), '') if names and address else ''
+
+
+@register.filter
+def contact_labels(raw, names):
+    addresses = [s.strip() for s in re.split('[,;]', raw) if s.strip()]
+    labels = []
+    for address in addresses:
+        name = contact_name(address, names)
+        if name:
+            labels.append(f'{name} · {address}' if len(addresses) > 1 else name)
+    return '\n'.join(labels)
+
+
+@register.filter
+def named_addresses(addresses, names):
+    """Plain text only. Django escapes the labels in the template."""
+    if isinstance(addresses, str):
+        addresses = [s.strip() for s in re.split('[,;]', addresses) if s.strip()]
+    result = []
+    for address in addresses:
+        name = contact_name(address, names)
+        result.append(f'{name} <{address}>' if name else address)
+    return ', '.join(result)
 
 
 @register.filter

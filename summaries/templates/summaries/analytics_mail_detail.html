@@ -19,7 +19,7 @@
                 <ul class="am-list mb-3">
                     {% for recipient in recipients %}
                     <li>
-                        <span><strong>{{ recipient.role }}</strong> · {{ recipient.address }}</span>
+                        <span><strong>{{ recipient.role }}</strong> · {% if recipient.name %}{{ recipient.name }} &lt;{{ recipient.address }}&gt;{% else %}{{ recipient.address }}{% endif %}</span>
                         {% if recipient.state %}
                         <span class="am-badge" data-state="{{ recipient.state }}">
                             {{ recipient.state|mail_recipient }}

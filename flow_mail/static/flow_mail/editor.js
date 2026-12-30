@@ -43,6 +43,25 @@
  };
  // Mirror the editor's address comparison for display only. Validation stays on the server.
  const addresses=raw=>raw.split(/[,;]/).map(value=>value.trim()).filter(Boolean);
+ // Use this variant's approved contacts only. Names never enter the submitted fields.
+ const updateNames=[];
+ form.querySelectorAll('.mail-fields datalist').forEach(list=>{
+   const names=new Map(Array.from(list.options,option=>[option.value.toLowerCase(),option.getAttribute('label')]));
+   list.closest('.variant').querySelectorAll('input[data-original]').forEach(field=>{
+     const target=field.closest('label').querySelector('.contact-labels');
+     const refresh=()=>{
+       const values=addresses(field.value);
+       target.textContent=values.map(address=>{
+         const name=names.get(address.toLowerCase());
+         return name && values.length>1 ? name+' · '+address : name;
+       }).filter(Boolean).join('\n');
+     };
+     field.addEventListener('input',refresh);
+     field.addEventListener('change',refresh);
+     updateNames.push(refresh);
+   });
+ });
+ window.addEventListener('pageshow',()=>updateNames.forEach(refresh=>refresh()));
  const reasons=Array.from(form.querySelectorAll('.mail-reason'),label=>{
    const fields=Array.from(label.closest('.variant').querySelectorAll('[data-original]'));
    return {label, fields, input:label.querySelector('input'), hint:label.querySelector('.muted'),

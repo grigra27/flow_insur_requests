@@ -214,6 +214,19 @@ def resolve(api, company, branch, executor, *, index=None):
     state = reply.get('routing_state')
     if state not in ('ready', 'no_rule') or not reply.get('route_revision'):
         raise Invalid('Проверьте правило и контакты компании в Полисах.')
-    return dict(refs, route_revision=reply['route_revision'], state=state,
-                to=reply['to'] if state == 'ready' else [], cc=reply['cc'] if state == 'ready' else [],
-                contacts=reply.get('contacts', []))
+    route = dict(refs, route_revision=reply['route_revision'], state=state,
+                 to=reply['to'] if state == 'ready' else [], cc=reply['cc'] if state == 'ready' else [],
+                 contacts=reply.get('contacts', []))
+    # Optional display data, scoped to this insurer and branch. Older executors
+    # return just the permitted addresses. Ignore ambiguous case variants.
+    names = reply.get('recipient_names')
+    labels = {}
+    if isinstance(names, dict):
+        for email in (*route['to'], *route['cc'], *route['contacts']):
+            name = names.get(email)
+            if isinstance(name, str) and name.strip():
+                key = email.casefold()
+                label = ' '.join(name.split())
+                labels[key] = label if labels.get(key, label) == label else ''
+    route['recipient_names'] = {key: value for key, value in labels.items() if value}
+    return route

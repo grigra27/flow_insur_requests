@@ -1,7 +1,9 @@
 """Employee address book, based on the active quote rule for each request's branch."""
 from unittest.mock import patch
 
+from django.contrib.auth.models import Group
 from django.test import override_settings
+from django.urls import reverse
 
 from insurance_requests.models import InsuranceRequest
 
@@ -16,6 +18,7 @@ class EmployeeRoutingTests(WorkflowFixture):
         super().setUp()
         self.primary = 'general@example.test'
         self.copy = ['one@example.test', 'two@example.test']
+        self.names = {}
 
         def rule(payload):
             self.assertEqual(payload['purpose'], 'quote')
@@ -24,6 +27,7 @@ class EmployeeRoutingTests(WorkflowFixture):
                 routing_state='ready', route_revision=self.api.version,
                 to=['office@example.test' if local else self.primary],
                 cc=[] if local else self.copy, contacts=['extra@example.test'],
+                recipient_names=self.names,
             )
 
         self.rules = patch.object(self.api, 'resolve', side_effect=rule)
@@ -33,6 +37,89 @@ class EmployeeRoutingTests(WorkflowFixture):
 
     def variant(self, page):
         return next(v for row in page.context['rows'] for v in row['variants'] if v['key'] == self.key)
+
+    def test_scoped_labels_keep_addresses_separate_and_do_not_change_approval(self):
+        ctx, data = self.draft()
+        self.names = {
+            self.primary: 'Анна <Отдел>',
+            self.copy[0]: 'Ирина',
+            self.copy[1]: 'Отдел выплат',
+            'extra@example.test': 'Дополнительный контакт',
+            'hidden@example.test': 'Чужая компания',
+        }
+        page = self.client.get(self.path('editor'))
+        self.assertEqual(self.variant(page)['stamp'], ctx['rows'][0]['variants'][0]['stamp'])
+        self.assertContains(page, 'Анна &lt;Отдел&gt;')
+        self.assertContains(page, 'Ирина · one@example.test')
+        self.assertContains(page, 'Отдел выплат · two@example.test')
+        self.assertContains(page, 'label="Дополнительный контакт"')
+        self.assertNotContains(page, 'Чужая компания')
+        self.assertNotContains(page, 'Анна <Отдел>')
+        self.assertContains(page, f'name="to_{self.key}" value="{self.primary}"')
+        response = self.client.post(self.path('editor'), data.dict())
+        self.assertEqual(response.status_code, 302)
+        letter = Dispatch.objects.get().letters.get()
+        self.assertEqual(letter.recipient_names, {email: self.names[email] for email in [self.primary, *self.copy]})
+        operation = self.api.operations[str(letter.pk)]
+        self.assertNotIn('recipient_names', operation)
+        self.assertNotIn('Анна', str(operation))
+        self.assertEqual((operation['to'], operation['cc']), ([self.primary], self.copy))
+        self.names.clear()
+        page = self.client.get(response.url)
+        self.assertContains(page, 'Анна &lt;Отдел&gt;', count=2)
+        self.assertContains(page, 'Отдел выплат', count=2)
+        self.assertFalse(self.api.confirmed)
+
+    def test_manual_changes_drop_unselected_names_and_ignore_submitted_labels(self):
+        self.names = {self.primary: 'Исходное имя', self.copy[0]: 'Прежняя копия',
+                      'extra@example.test': 'Новый контакт'}
+        _, data = self.draft()
+        data['to_' + self.key] = 'EXTRA@example.test'
+        data['cc_' + self.key] = 'custom@example.test'
+        data['recipient_names'] = 'Поддельная подпись'
+        data['override_' + self.key] = 'Согласовано'
+        response = self.client.post(self.path('editor'), data.dict())
+        group = Dispatch.objects.get()
+        letter = group.letters.get()
+        self.assertEqual(letter.recipient_names, {'extra@example.test': 'Новый контакт'})
+        page = self.client.get(response.url)
+        self.assertContains(page, 'Новый контакт &lt;EXTRA@example.test&gt;')
+        self.assertContains(page, 'custom@example.test')
+        for wrong in ('Прежняя копия', 'Исходное имя', 'Поддельная подпись'):
+            self.assertNotContains(page, wrong)
+        proof = dispatch.approval_id(group)
+        dispatch.confirm(group.pk, self.user, proof, recipients=proof)
+        self.user.groups.add(Group.objects.get_or_create(name='Администраторы')[0])
+        details = self.client.get(reverse('summaries:analytics_mail_detail', args=[letter.pk]))
+        self.assertContains(details, 'Новый контакт &lt;EXTRA@example.test&gt;')
+        self.assertNotContains(details, 'Исходное имя')
+
+    def test_same_address_in_two_branches_keeps_the_matching_name(self):
+        self.batch(2)
+        BranchMapping.objects.create(branch='Санкт-Петербург', approved_by=self.user, ref=4001, active=True)
+        InsuranceRequest.objects.filter(item_no=2).update(branch='Санкт-Петербург')
+        self.primary = 'office@example.test'
+        base = self.lookup.side_effect
+
+        def resolve(payload):
+            response = base(payload)
+            response['recipient_names'] = {self.primary: 'Регион' if payload['branch_ref'] == 4000 else 'Петербург'}
+            return response
+
+        self.lookup.side_effect = resolve
+        group = self.prepare(mode='batch_separate')
+        self.assertEqual([l.recipient_names[self.primary] for l in group.letters.order_by('items__position')],
+                         ['Регион', 'Петербург'])
+
+    def test_optional_names_do_not_block_legacy_previews(self):
+        for malformed in (None, ['invalid'], {self.primary: 123}):
+            self.names = malformed
+            page = self.client.get(self.path('editor'))
+            self.assertEqual(self.variant(page)['recipient_names'], {})
+            self.assertContains(page, self.primary)
+        group = self.prepare()
+        self.assertNotIn('recipient_names', group.letters.get().content)
+        self.assertContains(self.client.get(self.path('detail', group.pk)), self.primary)
 
     def test_autofill_still_requires_explicit_approval(self):
         page = self.client.get(self.path('editor'))

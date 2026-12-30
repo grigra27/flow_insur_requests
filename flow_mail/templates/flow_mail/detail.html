@@ -20,8 +20,8 @@
       </div>
       {% with m=letter.content.manifest %}
         <div class="addresses">
-          <div>Кому · {{ m.to|join:', ' }}</div>
-          {% if m.cc %}<div>Копия · {{ m.cc|join:', ' }}</div>{% endif %}
+          <div>Кому · {{ m.to|named_addresses:letter.recipient_names }}</div>
+          {% if m.cc %}<div>Копия · {{ m.cc|named_addresses:letter.recipient_names }}</div>{% endif %}
           <div class="muted">{{ letter.get_kind_display }} · скрытых копий {{ m.bcc_count }}</div>
         </div>
         {% if letter.content.override_reason %}
@@ -97,8 +97,8 @@
           {% for letter in letters %}
           <div class="recipient">
             <strong>{% mail_logo letter.company_name %} {{ letter.company_name }}</strong>
-            <div>Кому · {{ letter.content.manifest.to|join:', ' }}</div>
-            {% if letter.content.manifest.cc %}<div>Копия · {{ letter.content.manifest.cc|join:', ' }}</div>{% endif %}
+            <div>Кому · {{ letter.content.manifest.to|named_addresses:letter.recipient_names }}</div>
+            {% if letter.content.manifest.cc %}<div>Копия · {{ letter.content.manifest.cc|named_addresses:letter.recipient_names }}</div>{% endif %}
           </div>
           {% endfor %}
           <label class="approval"><input type="checkbox" name="approve_recipients" value="{{ proof }}" autocomplete="off" required>Адреса проверены</label>

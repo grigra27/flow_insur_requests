@@ -1,4 +1,4 @@
-{% load flow_mail_ui %}
+{% load flow_mail_ui flow_mail_labels %}
 <section class="company{% if row.error %} blocked{% endif %}">
   <label class="company-toggle">
     <input type="checkbox" name="company" value="{{ row.company.pk }}" {% if not row.error %}aria-controls="company-{{ row.company.pk }}"{% endif %} {% if row.checked %}checked{% endif %} data-ready="{{ row.available|yesno:'1,0' }}" {% if row.error %}disabled{% endif %}>
@@ -7,7 +7,7 @@
       <span class="company-name">{{ row.company }}</span>
       {% if row.error %}<span class="brief">{{ row.error }}</span>
       {% elif not manual_recipient %}
-        <span class="brief">{% if row.variants|length > 1 %}Адреса по позициям{% elif row.available or previous %}{{ row.variants.0.to }}{% if row.variants.0.cc %} · копия {{ row.variants.0.cc }}{% endif %}{% else %}Укажите адрес{% endif %}</span>
+        <span class="brief">{% if row.variants|length > 1 %}Адреса по позициям{% elif row.available or previous %}{% with v=row.variants.0 %}{{ v.to|named_addresses:v.recipient_names }}{% if v.cc %} · копия {{ v.cc|named_addresses:v.recipient_names }}{% endif %}{% endwith %}{% else %}Укажите адрес{% endif %}</span>
       {% endif %}
     </span>
   </label>
@@ -27,14 +27,20 @@
           {% if mode == 'batch_separate' %}<h3>Объект № {{ v.text.sources.0.item_no }}</h3>{% endif %}
           {% if not previous %}
             {% if not manual_recipient and v.route.state != 'ready' %}<div class="muted">Для этого филиала нет правила. {% if v.route.contacts %}Выберите контакт или введите адрес.{% else %}Введите адрес.{% endif %}</div>{% endif %}
-            {% if v.route.contacts and not manual_recipient %}
-              <datalist id="contacts-{{ v.key }}">{% for contact in v.route.contacts %}<option value="{{ contact }}"></option>{% endfor %}</datalist>
+            {% if v.contact_options %}
+              <datalist id="contacts-{{ v.key }}">
+                {% for contact in v.contact_options %}{% with name=contact|contact_name:v.recipient_names %}
+                <option value="{{ contact }}"{% if name %} label="{{ name }}"{% endif %}></option>
+                {% endwith %}{% endfor %}
+              </datalist>
             {% endif %}
           {% endif %}
           <label>Кому
+            <span class="contact-labels" aria-live="polite">{{ v.to|contact_labels:v.recipient_names }}</span>
             <input class="form-control" name="to_{{ v.key }}" value="{{ v.to }}" data-original="{{ v.original_to }}" inputmode="email" autocomplete="off" autocapitalize="off" spellcheck="false" {% if previous %}readonly{% elif not manual_recipient %}list="contacts-{{ v.key }}"{% endif %} data-required>
           </label>
           <label>Копия
+            <span class="contact-labels" aria-live="polite">{{ v.cc|contact_labels:v.recipient_names }}</span>
             <input class="form-control" name="cc_{{ v.key }}" value="{{ v.cc }}" data-original="{{ v.original_cc }}" inputmode="email" autocomplete="off" autocapitalize="off" spellcheck="false" {% if previous %}readonly{% elif not manual_recipient %}list="contacts-{{ v.key }}"{% endif %}>
           </label>
           {% if not previous %}

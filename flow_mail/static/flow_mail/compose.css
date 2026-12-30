@@ -145,6 +145,9 @@
 .fm .blocked .company-toggle, .fm .blocked input { color: #677687; cursor: not-allowed; }
 .fm .mail-fields { padding: 0 0 .72rem 1.8rem; }
 .fm .mail-fields label { margin-top: .5rem; }
+.fm .contact-labels { display: block; margin-top: .16rem; font-size: .85rem; font-weight: 500; color: #23645f; white-space: pre-line; overflow-wrap: anywhere; }
+.fm .contact-labels:empty { display: none; }
+.fm .addresses, .fm .recipient, .fm .brief { overflow-wrap: anywhere; }
 .fm .mail-fields input { font-size: .9rem; }
 .fm .mail-fields details { margin-top: .45rem; }
 .fm .file-list { padding: .35rem 0; }

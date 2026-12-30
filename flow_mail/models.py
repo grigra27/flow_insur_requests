@@ -125,6 +125,11 @@ class Letter(models.Model):
     checked_reminder_at = models.DateTimeField(null=True)
     result = models.JSONField(default=dict)
 
+    @property
+    def recipient_names(self):
+        """Older previews and letters may have only the address snapshot."""
+        return self.content.get('recipient_names', {})
+
 
 class Item(models.Model):
     # Keep the external ID even when the source application has been deleted.
