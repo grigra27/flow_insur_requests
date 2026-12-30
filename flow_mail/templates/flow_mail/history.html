@@ -35,10 +35,12 @@
   {% for letter in letters %}
     <div class="history-item variant">
       <div class="message-title">
-        <a href="{% url 'flow_mail:detail' letter.dispatch_id %}">{% mail_logo letter.company_name %} <b>{{ letter.company_name }}</b> · {{ letter.get_kind_display }}</a>
+        <a href="{% url 'flow_mail:detail' letter.dispatch_id %}#letter-{{ letter.pk }}">{% mail_logo letter.company_name %} <b>{{ letter.company_name }}</b> · {{ letter.get_kind_display }}</a>
         <span class="state {{ letter.history_state }}">{{ letter.history_label }}</span>
       </div>
-      <div class="muted">{{ letter.dispatch.created_at|date:'d.m.Y H:i' }} МСК · {{ letter.actor_name }}</div>
+      {% if letter.history_subject %}<div class="history-subject">{{ letter.history_subject }}</div>{% endif %}
+      {% if letter.history_to %}<div class="muted">Кому · {{ letter.history_to|join:", " }}</div>{% endif %}
+      <div class="muted">{{ letter.dispatch.created_at|date:'d.m.Y H:i:s' }} МСК · {{ letter.actor_name }}</div>
       {% if letter.state == 'failed' or letter.state == 'partial' %}
         <a class="text-action" href="{% url 'flow_mail:detail' letter.dispatch_id %}#letter-{{ letter.pk }}">Проверить адреса и повторить отправку <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
       {% endif %}

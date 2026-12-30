@@ -34,7 +34,7 @@ def all_blocked(rows):
 
 
 @register.inclusion_tag('flow_mail/_actions.html')
-def mail_actions(origin, kind, mode=''):
+def mail_actions(origin, kind, mode='', no_choices=False):
     """Describe scopes. Only preclude reminders that cannot apply to any insurer."""
     summary = getattr(origin, 'summary', None)
     reminder_hint = ''
@@ -46,6 +46,7 @@ def mail_actions(origin, kind, mode=''):
         'editor_url': reverse('flow_mail:editor', args=[origin.pk]),
         'history_url': reverse('flow_mail:history', args=[origin.pk]),
         'kind': kind,
+        'no_choices': no_choices,
         'mode': mode if mode in ('single', 'batch_common', 'batch_separate') else '',
         'reminder_hint': reminder_hint,
     }

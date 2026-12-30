@@ -2,7 +2,7 @@
 {% load static flow_mail_ui %}
 {% block mail_heading %}{% if kind == 'quote' %}Подготовка писем{% elif kind == 'retry' %}Повтор после ошибки{% elif kind == 'resend' %}Повторная отправка{% else %}{{ heading }}{% endif %}{% endblock %}
 {% block mail_content %}
-{% mail_actions origin kind mode %}
+{% mail_actions origin kind mode no_choices %}
 {% if not previous and kind != 'reminder' and origin.item_count > 1 %}
 <nav class="fm-actions modes" aria-label="Способ отправки">
   <a href="?kind={{ kind }}&amp;mode=single"{% if mode == 'single' %} aria-current="page"{% endif %}>Только эта заявка</a>
@@ -21,7 +21,28 @@
   {% else %}<a href="{% url 'insurance_requests:request_detail' origin.pk %}">Открыть заявку</a>{% endif %}
 </div>
 {% endif %}
-{% if sources %}
+{% if no_choices %}
+<section class="sheet">
+  <h2>Нет доступных компаний</h2>
+  {% for reason,companies in blocked_reasons %}
+    <div class="variant">
+      {{ reason }}
+      {% if blocked_reasons|length > 1 %}
+      <div class="fm-actions my-2">
+        {% for company in companies %}<span>{% mail_logo company %} {{ company }}</span>{% endfor %}
+      </div>
+      {% endif %}
+    </div>
+  {% empty %}
+    <p>В справочнике нет активных страховых компаний.</p>
+  {% endfor %}
+  {% if has_previous and kind == 'update' or has_previous and kind == 'quote' %}
+    <a class="text-action mt-2" href="?kind=resend&amp;mode={{ mode }}">Перейти к повторной отправке <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+  {% elif rows and kind == 'resend' or rows and kind == 'update' %}
+    <a class="text-action mt-2" href="?kind=quote&amp;mode={{ mode }}">Подготовить новое письмо <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+  {% endif %}
+</section>
+{% elif sources %}
 <form method="post" enctype="multipart/form-data" id="mail-editor"
       data-letters="{{ texts|length }}" data-upload="{% url 'flow_mail:upload' origin.pk %}">
   {% csrf_token %}
@@ -118,4 +139,4 @@
 </form>
 {% elif saved %}<details open class="sheet"><summary>Сохранённый текст</summary>{% include 'flow_mail/_draft.html' with fields=saved.fields only %}</details>{% endif %}
 {% endblock %}
-{% block extra_js %}{% if sources %}<script src="{% static 'flow_mail/editor.js' %}"></script>{% endif %}{% endblock %}
+{% block extra_js %}{% if sources and not no_choices %}<script src="{% static 'flow_mail/editor.js' %}"></script>{% endif %}{% endblock %}

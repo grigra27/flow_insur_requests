@@ -108,11 +108,21 @@ def revision(source):
     return digest(fields(source))
 
 
+EMPTY_TEXT_DIGESTS = {digest(None), digest('')}
+
+
 def changed_labels(old, new):
+    # Compare historical empty values without changing the signed snapshots.
+    changed = {key for key in old.keys() | new.keys() if old.get(key) != new.get(key)}
+    for key in InsuranceRequest.NULLABLE_TEXT_FIELDS:
+        if key in changed and {old.get(key), new.get(key)} == EMPTY_TEXT_DIGESTS:
+            changed.remove(key)
+    if not changed:
+        return ''
     labels = {f.name: str(f.verbose_name) for f in InsuranceRequest._meta.concrete_fields}
     labels.update(risks='РНПК и ОСВР', pledge='Условия залога', format='Формат',
                   summary='Свод', text='Письмо', warnings='Актуальность письма')
-    return ', '.join(labels.get(f, f) for f in sorted(set(old) | set(new)) if old.get(f) != new.get(f))
+    return ', '.join(labels.get(f, f) for f in sorted(changed))
 
 
 def snapshots(sources):
@@ -162,8 +172,9 @@ def check_members(sources, mode):
     compare = shared_fields(first)
     for s in sources[1:]:
         current = shared_fields(s)
-        if current != compare or not compatible_batch_property_terms(first, [s]):
-            detail = changed_labels(compare, current) or 'условия PDF'
+        detail = changed_labels(compare, current)
+        if detail or not compatible_batch_property_terms(first, [s]):
+            detail = detail or 'условия PDF'
             raise Invalid(f'Объект № {s.item_no}: различаются поля «{detail}». Выберите раздельный режим.')
 
 

@@ -188,6 +188,8 @@
 .fm .state.cancelled, .fm .state.expired { background: #eff2f6; color: #546474; }
 .fm .history-item a { color: var(--teal); text-decoration: none; }
 .fm .history-item a:hover { text-decoration: underline; }
+.fm .history-subject { margin-bottom: .25rem; font-size: .92rem; }
+.fm .letter:target { scroll-margin-top: 6rem; border-color: var(--teal); }
 @media (max-width: 950px) {
   .fm .split { display: block; }
   .fm .fm-title { align-items: flex-start; flex-direction: column; }

@@ -207,11 +207,11 @@ def basis(source, company, kind, previous=None, *, index=None):
                 refused = sorted(digest(address.casefold()) for address in primary)
     elif kind == 'update':
         if not need or need.terms_revision != revision(source):
-            raise Invalid('Для этой компании нет новых условий.')
+            raise Invalid('Нет новых условий для отправки.')
         event = event or f'decision:{need.pk}'
     elif kind == 'resend':
         if not accepted or accepted.terms_revision != revision(source) or need:
-            raise Invalid('Этой компании ещё не отправляли текущие условия.')
+            raise Invalid('Текущие условия ещё не отправляли.')
     elif kind == 'retry':
         if not previous or not attempt or attempt.letter_id != previous.pk or previous.state not in ('failed', 'partial'):
             raise Invalid('Повторите отправку из последнего письма с ошибкой.')

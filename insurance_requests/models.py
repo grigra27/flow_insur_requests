@@ -27,6 +27,7 @@ class InsuranceRequest(models.Model):
     """Модель страховой заявки"""
 
     PLEDGE_OWNER_KEY = 'pledge_owner_name'
+    NULLABLE_TEXT_FIELDS = ('legal_address', 'postal_address', 'business_activity', 'guard_conditions')
     
     STATUS_CHOICES = [
         ('uploaded', 'Загружено'),

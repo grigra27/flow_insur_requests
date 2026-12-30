@@ -1,12 +1,101 @@
 """Version and rejection boundaries with the in-memory synthetic executor."""
+from datetime import timedelta
+
 from django.urls import reverse
 from django.utils.datastructures import MultiValueDict
 
+from insurance_requests.forms import InsuranceRequestForm
 from summaries.models import InsuranceSummary
 
 from . import composer, dispatch, ledger, policy
 from .models import ExternalMark
 from .test_workflow import WorkflowFixture
+
+
+class EditRevisionTests(WorkflowFixture):
+    def setUp(self):
+        super().setUp()
+        self.source.response_deadline = self.source.response_deadline.replace(second=0, microsecond=0)
+        self.source.save()
+
+    def edit_form(self, **changes):
+        form = InsuranceRequestForm(instance=self.source)
+        data = {f.name: value for f in form if (value := f.value()) is not None and value is not False}
+        data['response_deadline'] = self.source.response_deadline_moscow.strftime('%Y-%m-%dT%H:%M')
+        data.update(changes)
+        path = reverse('insurance_requests:edit_request', args=[self.source.pk])
+        self.assertEqual(self.client.post(path, data).status_code, 302)
+        self.source.refresh_from_db()
+
+    def test_internal_note_keeps_accepted_revision(self):
+        first = self.accepted()
+        before = policy.snapshot(self.source)
+        self.edit_form(notes='Внутренняя заметка', legal_address='', postal_address='  ',
+                       business_activity='', guard_conditions='')
+        self.assertEqual(self.source.notes, 'Внутренняя заметка')
+        self.assertEqual(policy.snapshot(self.source), before)
+        self.assertFalse(self.source.additional_data.get('email_update_required'))
+        self.assertFalse(ledger.required(self.source, first.company))
+        self.assertTrue(self.source.can_create_summary())
+
+    def test_existing_empty_strings_keep_their_revision(self):
+        self.source.legal_address = self.source.postal_address = ''
+        self.source.business_activity = self.source.guard_conditions = ''
+        self.source.save()
+        preview = self.prepare()
+        before = policy.snapshot(self.source)
+        self.edit_form()
+        self.assertEqual(policy.snapshot(self.source), before)
+        self.confirm(preview)
+
+    def test_history_ignores_only_equivalent_empty_text(self):
+        first = self.accepted()
+        previous = first.items.get().fields
+        current = dict(previous)
+        for key in ('legal_address', 'postal_address', 'business_activity', 'guard_conditions'):
+            self.assertEqual(previous[key], policy.digest(None))
+            current[key] = policy.digest('')
+        self.assertEqual(policy.changed_labels(previous, current), '')
+        self.assertEqual(policy.changed_labels(current, previous), '')
+        current['response_deadline'] = policy.digest(None)
+        self.assertEqual(policy.changed_labels(previous, current), 'Срок ответа')
+        self.assertEqual(policy.changed_labels({'brand': policy.digest(None)}, {'brand': policy.digest('')}), 'Марка')
+        self.assertEqual(policy.changed_labels({}, {'legal_address': policy.digest('')}), 'Юридический адрес')
+
+    def test_stale_preview_still_blocked_when_only_empty_representation_changed(self):
+        preview = self.prepare()
+        self.source.legal_address = ''
+        self.source.save()
+        with self.assertRaisesRegex(policy.Invalid, 'Изменилась версия заявки'):
+            self.confirm(preview)
+        self.assertEqual(self.api.confirmed, [])
+
+    def test_batch_allows_equivalent_empty_fields_but_not_different_addresses(self):
+        self.batch(2)
+        members = list(type(self.source).objects.order_by('item_no'))
+        members[1].postal_address = ''
+        policy.check_members(members, 'batch_common')
+        members[1].postal_address = 'Учебный адрес'
+        with self.assertRaisesRegex(policy.Invalid, 'Почтовый адрес'):
+            policy.check_members(members, 'batch_common')
+
+    def test_deadline_change_lists_only_the_deadline(self):
+        first = self.accepted()
+        new_deadline = self.source.response_deadline_moscow + timedelta(hours=1)
+        self.edit_form(response_deadline=new_deadline.strftime('%Y-%m-%dT%H:%M'))
+        self.assertEqual(self.source.additional_data['mail_changed_fields'], 'Срок ответа')
+        self.assertTrue(ledger.required(self.source, first.company))
+
+    def test_filling_address_and_clearing_guard_conditions_require_review(self):
+        self.source.guard_conditions = 'Охраняемая стоянка'
+        self.source.save()
+        first = self.accepted()
+        self.edit_form(legal_address='Учебный адрес', guard_conditions='')
+        self.assertEqual(self.source.legal_address, 'Учебный адрес')
+        self.assertFalse(self.source.guard_conditions)
+        self.assertEqual(self.source.additional_data['mail_changed_fields'],
+                         'Условия охраны/хранения, Юридический адрес')
+        self.assertTrue(ledger.required(self.source, first.company))
 
 
 class RevisionTests(WorkflowFixture):

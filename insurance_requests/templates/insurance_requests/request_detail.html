@@ -31,6 +31,11 @@
         </div>
     </div>
     <div class="rq-head__actions">
+        {% if editor_url %}
+        <a href="#request-mail" class="btn btn-outline-primary">
+            <i class="bi bi-envelope" aria-hidden="true"></i> К письму
+        </a>
+        {% endif %}
         <a href="{% url 'insurance_requests:edit_request' request.pk %}" class="btn btn-outline-primary">
             <i class="bi bi-pencil"></i> Редактировать
         </a>
@@ -56,8 +61,8 @@
 {% if request.additional_data.seized_offer_review_required %}
 <div class="alert alert-warning">Параметры ранее отправленной заявки изменились. Проверьте полученные предложения и действующую связь с «Полисами», если они есть.</div>
 {% endif %}
-{% if request.additional_data.quote_offer_review_required %}
-<div class="alert alert-warning">Условия запроса изменились. Если предложения уже получены, проверьте их соответствие текущим условиям.</div>
+{% if request.additional_data.quote_offer_review_required and request.summary.has_valid_offers %}
+<div class="alert alert-warning">Условия запроса изменились. Проверьте, соответствуют ли полученные предложения текущим условиям.</div>
 {% endif %}
 {% if request.additional_data.quote_resend_required %}
 <div class="alert alert-warning" id="quote-resend-warning">{% if mail_card.unresolved %}Условия изменились. Выберите действие для каждой СК в <a href="#request-mail">истории писем</a>.{% else %}По заявке ранее были отправлены запросы. Направьте актуализированное письмо и документы{% if not mail_card.sending %}, затем подтвердите статус «Письма отправлены»{% endif %}.{% endif %}</div>

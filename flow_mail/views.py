@@ -11,7 +11,7 @@ from django.contrib import messages
 from django.contrib.auth.models import User
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import F, Q
 from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -234,6 +234,15 @@ def editor(request, pk, previous_id=None):
             fields = {}
         base.update(selected_reason=fields.get('reason', ''), explanation=fields.get('explanation', ''))
         base.update(ctx)
+        # Keep the editor for saved texts and failed submissions, even if a
+        # company becomes unavailable while the employee is writing.
+        if (request.method == 'GET' and not saved and not params.get('edit')
+                and all(row.get('error') for row in ctx['rows'])):
+            blocked = defaultdict(list)
+            for row in ctx['rows']:
+                blocked[row['error']].append(row['company'])
+            base.update(no_choices=True, blocked_reasons=list(blocked.items()),
+                        has_previous=any(row['past_letters'] for row in ctx['rows']))
     except (Invalid, MailError) as exc:
         members = [origin] if mode == 'single' else batch_members(origin)
         authorize(request.user, members, writing=True)
@@ -319,7 +328,10 @@ def history(request, pk):
     authorize(request.user, [origin])
     letters = list(Letter.objects.filter(items__request_id=pk).filter(
         Q(dispatch__confirmed_at__isnull=False) | Q(dispatch__actor_id=request.user.pk)
-    ).select_related('dispatch').defer('content', 'result', 'dispatch__preview').order_by('-dispatch__created_at'))
+    ).select_related('dispatch').defer('content', 'result', 'dispatch__preview').annotate(
+        history_subject=F('content__manifest__subject'),
+        history_to=F('content__manifest__to'),
+    ).order_by('-dispatch__created_at', 'company_name', 'pk'))
     edits = list(SavedEdit.objects.filter(origin_id=pk, actor_id=request.user.pk).order_by('-saved_at'))
     all_ids = {i for edit in edits for i in edit.item_ids}
     by_group = defaultdict(set)

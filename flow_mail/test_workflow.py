@@ -345,7 +345,8 @@ class WorkflowTests(WorkflowFixture):
         self.source.save()
         ledger.after_edit(self.source, before)
         self.assertEqual(ledger.unresolved(self.source).count(), 2)
-        decision = ledger.unresolved(self.source).last()
+        # The update below targets companies[0], regardless of insertion order.
+        decision = ledger.unresolved(self.source).get(company=self.companies[1])
         with self.assertRaises(policy.Invalid):
             ledger.waive(self.user, decision.pk, 'other', '')
         ledger.waive(self.user, decision.pk, 'other', 'Вручную согласовано')

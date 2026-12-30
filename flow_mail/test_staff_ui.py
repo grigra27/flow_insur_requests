@@ -3,6 +3,7 @@ from datetime import timedelta
 
 from django.templatetags.static import static
 from django.test import override_settings
+from django.urls import reverse
 from django.utils import timezone
 
 from summaries.models import InsuranceSummary
@@ -13,6 +14,41 @@ from .test_workflow import WorkflowFixture
 
 @override_settings(FLOW_MAIL_OWNER_ONLY=False)
 class StaffMailUITests(WorkflowFixture):
+    def test_card_shortcut_points_to_existing_section_only_for_mail_editor(self):
+        url = reverse('insurance_requests:request_detail', args=[self.source.pk])
+        page = self.client.get(url)
+        self.assertContains(page, 'href="#request-mail"')
+        self.assertContains(page, 'id="request-mail"')
+        with self.settings(FLOW_MAIL_ENABLED=False):
+            self.assertNotContains(self.client.get(url), 'href="#request-mail"')
+        self.assertFalse(self.api.confirmed)
+
+    def test_no_updates_offers_next_action_instead_of_disabled_form(self):
+        url = self.path('editor')
+        page = self.client.get(url, {'kind': 'update'})
+        self.assertContains(page, 'Нет доступных компаний')
+        self.assertContains(page, 'Подготовить новое письмо')
+        self.assertNotContains(page, 'id="mail-editor"')
+        self.assertNotContains(page, 'Выберите СК')
+        self.accepted()
+        page = self.client.get(url, {'kind': 'update'})
+        self.assertContains(page, 'Перейти к повторной отправке')
+        self.assertNotContains(page, 'id="select-ready"')
+        self.assertContains(self.client.get(url, {'kind': 'resend'}), 'id="mail-editor"')
+
+    def test_history_distinguishes_companies_and_escapes_subjects(self):
+        group = self.prepare(count=2)
+        letter = group.letters.order_by('company_id').first()
+        letter.content['manifest']['subject'] = 'Запрос <первый>'
+        letter.save(update_fields=['content'])
+        page = self.client.get(self.path('history'))
+        self.assertContains(page, 'Запрос &lt;первый&gt;')
+        for item in group.letters.all():
+            self.assertContains(page, f'#letter-{item.pk}')
+            self.assertContains(page, item.content['manifest']['to'][0])
+        self.assertNotContains(page, 'Код запроса ZS-')
+        self.assertFalse(self.api.confirmed)
+
     def test_logos_survive_the_transition_to_stored_company_names(self):
         clear_cache()
         self.addCleanup(clear_cache)

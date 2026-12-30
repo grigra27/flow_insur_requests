@@ -983,6 +983,12 @@ class InsuranceRequestForm(PropertyKindFieldsMixin, forms.ModelForm):
         
         # Make insurance_period not required for backward compatibility
         self.fields['insurance_period'].required = False
+
+        # Импорт хранит незаполненные поля как NULL, старые формы — как ''.
+        # Сохраняем прежнее значение, чтобы не менять версию отправленного запроса.
+        for name in InsuranceRequest.NULLABLE_TEXT_FIELDS:
+            if getattr(self.instance, name) is None:
+                self.fields[name].empty_value = None
         
         # Ensure proper pre-population of all fields when editing existing instance
         if self.instance:

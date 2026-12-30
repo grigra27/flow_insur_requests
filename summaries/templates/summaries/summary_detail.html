@@ -9,7 +9,7 @@
 <div class="alert alert-warning mt-3">Параметры ранее отправленной заявки изменились. Проверьте полученные предложения и действующую связь с «Полисами», если они есть.</div>
 {% endif %}
 
-{% if summary.request.additional_data.quote_offer_review_required %}
+{% if summary.request.additional_data.quote_offer_review_required and offers %}
 <div class="alert alert-warning mt-3">Условия запроса изменились. Проверьте, соответствуют ли полученные предложения текущим условиям.</div>
 {% endif %}
 {% csrf_token %}

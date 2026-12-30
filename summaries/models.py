@@ -227,6 +227,10 @@ class InsuranceSummary(models.Model):
                 return choice_display
         return self.status
     
+    def has_valid_offers(self):
+        """Есть ли в своде хотя бы одно действительное предложение на момент просмотра."""
+        return self.offers.filter(is_valid=True).exists()
+
     def get_offers_by_year(self, year=1):
         """Получает предложения для конкретного года страхования"""
         return self.offers.filter(insurance_year=year, is_valid=True)

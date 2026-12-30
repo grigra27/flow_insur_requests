@@ -1,6 +1,13 @@
 (() => {
   const form = document.getElementById('approval');
   if (form) {
+    const confirm = form.querySelector('button[value="confirm"]');
+    const checks = [...form.querySelectorAll('input[type=checkbox][required]')];
+    const syncApproval = () => {
+      if (confirm) confirm.disabled = checks.some(check => !check.checked);
+    };
+    form.addEventListener('change', syncApproval);
+    syncApproval();
     form.addEventListener('submit', event => {
       const button = event.submitter;
       if (form.dataset.busy || !button) {
@@ -21,6 +28,7 @@
         if (el.dataset.label) el.textContent = el.dataset.label;
       });
       form.querySelectorAll('input[type=checkbox]').forEach(el => el.checked = false);
+      syncApproval();
     });
   }
 

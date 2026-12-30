@@ -49,6 +49,8 @@ def validate_current(group, user):
             info, current = versions[s.pk]
             if info['request_revision'] != item.request_revision:
                 changed = changed_labels(item.fields, current)
+                if not changed:
+                    raise Invalid(f'Объект № {item.position}. Изменилась версия заявки. Обновите просмотр.')
                 raise Invalid(f'Объект № {item.position}. Изменились поля «{changed}». Обновите просмотр.')
             if letter.purpose != 'reminder' and s.pk not in ready_ids:
                 ready(s)
