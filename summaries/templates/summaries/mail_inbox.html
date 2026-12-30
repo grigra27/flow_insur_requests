@@ -1,0 +1,17 @@
+{% extends 'base.html' %}
+{% load summary_extras %}
+{% block title %}Входящие письма · {{ block.super }}{% endblock %}
+{% block extra_css %}{% include 'summaries/_analytics_mail_styles.html' %}{% endblock %}
+{% block content %}
+<div class="an-page am">
+    {% include 'summaries/_mail_header.html' with inbox=True %}
+    <section class="card text-center py-5">
+        <div class="card-body">
+            <i class="bi bi-inbox am-empty-icon" aria-hidden="true"></i>
+            <h2 class="h5 mt-3">Входящие пока не подключены</h2>
+            <p class="am-note mb-3">Здесь будут появляться ответы страховых компаний.</p>
+            <a class="an-btn" href="{% url 'summaries:mail_outbox' %}{% qs_replace %}">Перейти к исходящим <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </div>
+    </section>
+</div>
+{% endblock %}

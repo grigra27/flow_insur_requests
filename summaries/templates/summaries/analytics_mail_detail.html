@@ -1,72 +1,79 @@
 {% extends 'base.html' %}
 {% load summary_extras flow_mail_labels %}
-{% block title %}Карточка письма · Аналитика · {{ block.super }}{% endblock %}
+{% block title %}{{ subject|default:'Письмо страховщику' }} · {{ block.super }}{% endblock %}
 {% block extra_css %}{% include 'summaries/_analytics_mail_styles.html' %}{% endblock %}
 {% block content %}
 <div class="an-page am">
-    <header class="an-head">
-        <div class="an-head__main">
-            <h1 class="an-title">{{ company|insurer:'lg' }}</h1>
-            <p class="an-sub">{{ kind }} · {{ actor }} · подтверждено {{ confirmed|date:"d.m.Y H:i:s" }} МСК</p>
-        </div>
-        <a class="an-btn" href="{% url 'summaries:analytics_mail' %}{% qs_replace %}"><i class="bi bi-arrow-left" aria-hidden="true"></i> Журнал писем</a>
-    </header>
+    {% include 'summaries/_mail_header.html' with letter=True %}
     <div class="am-detail">
-        <section class="card">
-            <div class="card-header"><h2>{{ subject }}</h2></div>
+        <article class="card">
+            <div class="card-header">
+                <div class="am-results">
+                    <strong>{{ company|insurer:'lg' }}</strong>
+                    <span class="am-badge" data-state="{{ state }}">{{ status }}</span>
+                </div>
+                <h2 class="am-title">{{ subject|default:'Без темы' }}</h2>
+                <div class="am-note">
+                    {{ kind }}{% if requests|length > 1 %} · Общее письмо{% endif %} · {{ actor }} · {{ confirmed|date:"d.m.Y H:i" }} МСК
+                </div>
+                {% if next_step %}<p class="am-warning mt-2 mb-0">{{ next_step }}</p>{% endif %}
+            </div>
             <div class="card-body">
-                <div class="am-note">Отправитель · {{ sender|default:'—' }}{% if reply and reply != sender %} · Ответить на {{ reply }}{% endif %}</div>
-                <ul class="am-list mb-3">
+                <dl class="am-addresses">
                     {% for recipient in recipients %}
-                    <li>
-                        <span><strong>{{ recipient.role }}</strong> · {% if recipient.name %}{{ recipient.name }} &lt;{{ recipient.address }}&gt;{% else %}{{ recipient.address }}{% endif %}</span>
-                        {% if recipient.state %}
-                        <span class="am-badge" data-state="{{ recipient.state }}">
-                            {{ recipient.state|mail_recipient }}
-                        </span>
-                        {% endif %}
-                    </li>
+                        <dt>{{ recipient.role }}</dt>
+                        <dd>
+                            <span>{% if recipient.name %}{{ recipient.name }} &lt;{{ recipient.address }}&gt;{% else %}{{ recipient.address }}{% endif %}</span>
+                            {% if recipient.state %}
+                                <span class="am-badge" data-state="{{ recipient.state }}">{{ recipient.state|mail_recipient }}</span>
+                            {% endif %}
+                        </dd>
                     {% endfor %}
-                </ul>
+                </dl>
                 <pre>{{ body }}</pre>
                 {% if files %}
                 <h3 class="an-section-title">Вложения · {{ files|length }}</h3>
                 <ul class="am-list">
-                    {% for filename, size in files %}
-                    <li><span><i class="bi bi-paperclip" aria-hidden="true"></i> {{ filename }}</span><small class="am-note">{{ size|filesizeformat }}</small></li>
+                    {% for file in files %}
+                    <li>
+                        {% if file.url %}
+                            <a href="{{ file.url }}" download><i class="bi bi-download" aria-hidden="true"></i> <span class="visually-hidden">Скачать </span>{{ file.filename }}</a>
+                        {% else %}
+                            <span><i class="bi bi-paperclip" aria-hidden="true"></i> {{ file.filename }}</span>
+                        {% endif %}
+                        <small class="am-note">{{ file.size|filesizeformat }}</small>
+                    </li>
                     {% endfor %}
                 </ul>
                 {% endif %}
             </div>
-        </section>
-        <aside>
-            <section class="card mb-3">
-                <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
-                    <h2>Результат</h2><span class="am-badge" data-state="{{ state }}">{{ status }}</span>
-                </div>
-                <div class="card-body">
-                    {% if state == 'unknown' %}<p class="am-warning">Результат неизвестен. Обратитесь к администратору перед повторной отправкой.</p>
-                    {% elif problem %}<p class="am-warning">{{ problem|mail_issue }}</p>{% endif %}
-                    {% if issue and issue != problem %}<p class="am-warning">{{ issue|mail_issue }}</p>{% endif %}
-                    <dl class="mb-0">
-                        {% if changed %}<dt>Статус изменён</dt><dd>{{ changed|date:"d.m.Y H:i:s" }} МСК</dd>{% endif %}
-                        {% if checked %}<dt>Последняя проверка</dt><dd>{{ checked|date:"d.m.Y H:i:s" }} МСК</dd>{% endif %}
-                        {% if copy_status %}<dt>Скрытая копия</dt><dd>{{ copy_status|mail_copy }}</dd>{% endif %}
-                        {% if override %}<dt>Причина выбора адресов</dt><dd>{{ override }}</dd>{% endif %}
-                        {% if reason %}<dt>Причина отправки</dt><dd>{{ reason|mail_reason }} {{ explanation }}</dd>{% endif %}
-                        <dt>Номер письма</dt><dd><small>ZS-{{ id }}</small></dd>
-                    </dl>
-                </div>
-            </section>
-            <section class="card">
-                <div class="card-header"><h2>Заявки · {{ requests|length }}</h2></div>
-                <div class="card-body">
-                    {% for source in requests %}
-                    <p class="mb-2"><a href="{% url 'insurance_requests:request_detail' source.pk %}">№ {{ source.pk }} · {{ source.get_display_name }}</a><br>
-                    <a class="am-note" href="{% url 'flow_mail:history' source.pk %}">История писем по заявке</a></p>
-                    {% endfor %}
-                </div>
-            </section>
+        </article>
+        <aside class="card">
+            <div class="card-header">
+                <h2>{% if requests|length == 1 %}Заявка{% else %}Заявки · {{ requests|length }}{% endif %}</h2>
+                {% if client %}<div class="mt-2">{{ client }}</div>{% endif %}
+            </div>
+            <div class="card-body">
+                <ul class="am-list">
+                {% for source in requests %}
+                    <li>
+                        <div>
+                            {% if source.mail_url %}
+                                <a href="{{ source.mail_url }}"><strong>№ {{ source.pk }} · {{ source.get_display_name }}</strong></a>
+                            {% else %}
+                                <strong>№ {{ source.pk }} · {{ source.get_display_name }}</strong>
+                            {% endif %}
+                            {% if source.mail_object %}<div class="am-note">{{ source.mail_object }}</div>{% endif %}
+                            <div class="am-links mt-2">
+                                {% if source.mail_history_url %}<a href="{{ source.mail_history_url }}"><i class="bi bi-clock-history" aria-hidden="true"></i> История писем</a>{% endif %}
+                                {% if source.mail_summary_url %}<a href="{{ source.mail_summary_url }}">Свод</a>{% endif %}
+                                {% if source.mail_deal_url %}<a href="{{ source.mail_deal_url }}">Сделка</a>{% endif %}
+                            </div>
+                        </div>
+                    </li>
+                {% endfor %}
+                </ul>
+            </div>
         </aside>
     </div>
 </div>

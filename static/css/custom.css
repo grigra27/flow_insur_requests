@@ -611,18 +611,9 @@ a.app-crumbs__item:hover {
     color: #768398;
 }
 
-/* Keep the desktop menu and account control inside compact tablet widths. */
-@media (min-width: 992px) and (max-width: 1199.98px) {
-    .app-navbar .navbar-brand { margin-right: 0.6rem; }
-    .app-navbar .app-nav-links .nav-link {
-        gap: 0.3rem;
-        padding-inline: 0.5rem !important;
-    }
-    .app-navbar .navbar-collapse, .app-navbar .app-nav-right {
-        min-width: 0;
-        gap: 0.6rem;
-    }
-    .app-navbar .app-nav-cta { padding-inline: 0.75rem; }
+/* Длинное имя в профиле не должно сдвигать пункты меню за край шапки. */
+@media (min-width: 992px) {
+    .app-navbar .navbar-collapse, .app-navbar .app-nav-right,
     .app-nav-right .dropdown, .app-user__text { min-width: 0; }
     .app-user__ava { flex-shrink: 0; }
     .app-user__name, .app-user__role {
@@ -630,6 +621,20 @@ a.app-crumbs__item:hover {
         text-overflow: ellipsis;
         overflow: hidden;
     }
+}
+
+@media (min-width: 992px) and (max-width: 1199.98px) {
+    .app-navbar .navbar-brand { margin-right: 0.6rem; }
+    .app-navbar .app-nav-links .nav-link {
+        gap: 0.3rem;
+        padding-inline: 0.5rem !important;
+    }
+    .app-navbar .navbar-collapse, .app-navbar .app-nav-right { gap: 0.6rem; }
+    .app-navbar .app-nav-cta { padding-inline: 0.75rem; }
+}
+
+@media (min-width: 992px) and (max-width: 1099.98px) {
+    .app-nav-links .nav-link i { display: none; }
 }
 
 @media (max-width: 991.98px) {

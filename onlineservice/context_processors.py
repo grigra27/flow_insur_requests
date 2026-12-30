@@ -14,6 +14,16 @@ def _safe_reverse(route_name):
         return '#'
 
 
+MAIL_PAGE_LABELS = {
+    'mail_outbox': 'Исходящие',
+    'mail_detail': 'Карточка письма',
+    'mail_inbox': 'Входящие',
+    # Старые закладки администраторов относятся к тому же журналу.
+    'analytics_mail': 'Исходящие',
+    'analytics_mail_detail': 'Карточка письма',
+}
+
+
 MAIN_NAV_ITEMS = [
     {
         'label': 'Загрузить заявку',
@@ -41,8 +51,7 @@ MAIN_NAV_ITEMS = [
             'analytics_insurance_company_card',
             'analytics_tariffs',
             'analytics_tariff_group',
-            'analytics_mail',
-            'analytics_mail_detail',
+            *MAIL_PAGE_LABELS,
             'analytics_managers',
             'analytics_manager_detail',
             'analytics_parser_edits',
@@ -59,6 +68,14 @@ MAIN_NAV_ITEMS = [
         'include_urls': {'deal_list', 'deal_summary'},
     },
     {
+        'label': 'Письма',
+        'icon': 'bi-envelope',
+        'route': 'summaries:mail_outbox',
+        'match_app': 'summaries',
+        'include_urls': set(MAIL_PAGE_LABELS),
+        'requires_user': True,
+    },
+    {
         'label': 'Аналитика',
         'icon': 'bi-bar-chart-line',
         'route': 'summaries:analytics',
@@ -69,8 +86,6 @@ MAIN_NAV_ITEMS = [
             'analytics_insurance_company_card',
             'analytics_tariffs',
             'analytics_tariff_group',
-            'analytics_mail',
-            'analytics_mail_detail',
             'analytics_managers',
             'analytics_manager_detail',
             'analytics_parser_edits',
@@ -81,7 +96,6 @@ MAIN_NAV_ITEMS = [
             ('Страховые компании', 'summaries:analytics_insurance_companies'),
             ('Тарифы', 'summaries:analytics_tariffs'),
             ('Сотрудники', 'summaries:analytics_managers'),
-            ('Письма', 'summaries:analytics_mail'),
             ('Служебное: качество распознавания', 'summaries:analytics_parser_edits'),
         ],
     },
@@ -115,6 +129,12 @@ SECTION_CONFIG = {
             ('Список сделок', 'summaries:deal_list'),
         ],
     },
+    'mail': {
+        'label': 'Письма',
+        'icon': 'bi-envelope',
+        'root': 'summaries:mail_outbox',
+        'links': [],  # Вкладки направлений уже есть в самом журнале.
+    },
     'analytics': {
         'label': 'Аналитика',
         'icon': 'bi-bar-chart-line',
@@ -124,7 +144,6 @@ SECTION_CONFIG = {
             ('Страховые компании', 'summaries:analytics_insurance_companies'),
             ('Тарифы', 'summaries:analytics_tariffs'),
             ('Сотрудники', 'summaries:analytics_managers'),
-            ('Письма', 'summaries:analytics_mail'),
             ('Служебное: распознавание', 'summaries:analytics_parser_edits'),
         ],
     },
@@ -148,8 +167,7 @@ SECTION_ROUTE_OVERRIDES = {
     ('summaries', 'analytics_insurance_company_card'): 'analytics',
     ('summaries', 'analytics_tariffs'): 'analytics',
     ('summaries', 'analytics_tariff_group'): 'analytics',
-    ('summaries', 'analytics_mail'): 'analytics',
-    ('summaries', 'analytics_mail_detail'): 'analytics',
+    **{('summaries', page): 'mail' for page in MAIL_PAGE_LABELS},
     ('summaries', 'analytics_managers'): 'analytics',
     ('summaries', 'analytics_manager_detail'): 'analytics',
     ('summaries', 'analytics_parser_edits'): 'analytics',
@@ -183,8 +201,7 @@ PAGE_LABELS = {
     ('summaries', 'analytics_insurance_company_card'): 'Карточка страховой компании',
     ('summaries', 'analytics_tariffs'): 'Тарифы',
     ('summaries', 'analytics_tariff_group'): 'Тарифы по марке',
-    ('summaries', 'analytics_mail'): 'Письма',
-    ('summaries', 'analytics_mail_detail'): 'Карточка письма',
+    **{('summaries', page): label for page, label in MAIL_PAGE_LABELS.items()},
     ('summaries', 'analytics_managers'): 'Аналитика по сотрудникам',
     ('summaries', 'analytics_manager_detail'): 'Досье сотрудника',
     ('summaries', 'analytics_parser_edits'): 'Служебное: качество распознавания',
@@ -270,15 +287,6 @@ BREADCRUMB_TEMPLATES = {
         ('Тарифы', 'summaries:analytics_tariffs'),
         ('Марка', None),
     ],
-    ('summaries', 'analytics_mail'): [
-        ('Аналитика', 'summaries:analytics'),
-        ('Письма', None),
-    ],
-    ('summaries', 'analytics_mail_detail'): [
-        ('Аналитика', 'summaries:analytics'),
-        ('Письма', 'summaries:analytics_mail'),
-        ('Карточка письма', None),
-    ],
     ('summaries', 'analytics_managers'): [
         ('Аналитика', 'summaries:analytics'),
         ('Сотрудники', None),
@@ -321,8 +329,7 @@ LAYOUT_MODE_BY_PAGE = {
     ('summaries', 'analytics_insurance_company_card'): 'wide',
     ('summaries', 'analytics_tariffs'): 'wide',
     ('summaries', 'analytics_tariff_group'): 'wide',
-    ('summaries', 'analytics_mail'): 'wide',
-    ('summaries', 'analytics_mail_detail'): 'wide',
+    **{('summaries', page): 'wide' for page in MAIL_PAGE_LABELS},
     ('summaries', 'analytics_managers'): 'wide',
     ('summaries', 'analytics_manager_detail'): 'wide',
     ('summaries', 'analytics_parser_edits'): 'wide',
@@ -363,16 +370,16 @@ def _humanize_url_name(url_name):
     return url_name.replace('_', ' ').strip().capitalize()
 
 
-def _has_admin_navigation_access(user):
-    """Check whether user can access admin-only navigation items."""
+def _navigation_groups(user):
+    """Группы для видимости разделов и подписи пользователя в шапке."""
     if not getattr(user, 'is_authenticated', False):
-        return False
+        return set()
 
     user_groups = getattr(user, 'groups', None)
     if user_groups is None:
-        return False
+        return set()
 
-    return user_groups.filter(name='Администраторы').exists()
+    return set(user_groups.filter(name__in=('Администраторы', 'Пользователи')).values_list('name', flat=True))
 
 
 def _has_superuser_navigation_access(user):
@@ -396,11 +403,15 @@ def navigation_context(request):
             ('Своды', 'summaries:summary_list'),
         ],
     })
-    user_has_admin_access = _has_admin_navigation_access(getattr(request, 'user', None))
-    user_has_superuser_access = _has_superuser_navigation_access(getattr(request, 'user', None))
+    user = getattr(request, 'user', None)
+    groups = _navigation_groups(user)
+    user_has_admin_access = 'Администраторы' in groups
+    user_has_superuser_access = _has_superuser_navigation_access(user)
 
     main_items = []
     for item in MAIN_NAV_ITEMS:
+        if item.get('requires_user') and not (groups and user.is_active):
+            continue
         if item.get('requires_admin') and not user_has_admin_access:
             continue
         children = []
@@ -456,9 +467,9 @@ def navigation_context(request):
         if not breadcrumb_template:
             breadcrumb_template = [('Раздел', None)]
 
-    # В аналитике фильтры (период, филиал и т.п.) общие для страниц — крошки их сохраняют.
+    # При возврате в журнал и аналитику сохраняем фильтры и страницу списка.
     crumb_query = ''
-    if section_key == 'analytics' and getattr(request, 'GET', None):
+    if section_key in ('analytics', 'mail') and getattr(request, 'GET', None):
         crumb_query = request.GET.urlencode()
 
     breadcrumbs = []
@@ -503,8 +514,8 @@ def navigation_context(request):
             'mode': layout_mode,
             'container_class': layout_container_class,
         },
-        'app_user': _user_badge(getattr(request, 'user', None), user_has_admin_access),
-        'app_work': _work_counters(getattr(request, 'user', None)),
+        'app_user': _user_badge(user, groups),
+        'app_work': _work_counters(user),
     }
 
 
@@ -564,7 +575,7 @@ def _work_counters(user):
     return items
 
 
-def _user_badge(user, is_admin):
+def _user_badge(user, groups):
     """Имя, инициалы и роль для блока пользователя в шапке."""
     if not getattr(user, 'is_authenticated', False):
         return {}
@@ -574,9 +585,9 @@ def _user_badge(user, is_admin):
         initials = words[0][0] + words[1][0]
     else:
         initials = name[:2]
-    if is_admin:
+    if 'Администраторы' in groups:
         role = 'Администратор'
-    elif user.groups.filter(name='Пользователи').exists():
+    elif 'Пользователи' in groups:
         role = 'Пользователь'
     elif user.is_superuser:
         role = 'Суперпользователь'

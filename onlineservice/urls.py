@@ -59,7 +59,7 @@ urlpatterns = [
     path('logout/', logout_view, name='logout'),
     path('access-denied/', access_denied_view, name='access_denied'),
     path('requests/', include('insurance_requests.urls')),
-    path('summaries/', include('summaries.urls')),
+    path('', include('summaries.urls')),
     path('media/<path:path>', protected_media, name='protected_media'),
     path('healthz/', lambda request: HttpResponse('OK'), name='health'),
     path('landing/', landing_view, name='landing'),

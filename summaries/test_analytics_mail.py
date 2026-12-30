@@ -28,7 +28,7 @@ class MailJournalTests(TestCase):
                 insurance_type='страхование имущества', response_deadline=cls.start,
             ) for n in range(3)
         ]
-        cls.url = reverse('summaries:analytics_mail')
+        cls.url = reverse('summaries:mail_outbox')
 
     def setUp(self):
         self.client.force_login(self.admin)
@@ -65,29 +65,41 @@ class MailJournalTests(TestCase):
         return letter
 
     def detail(self, letter):
-        return reverse('summaries:analytics_mail_detail', args=[letter.pk])
+        return reverse('summaries:mail_detail', args=[letter.pk])
 
-    def test_admin_navigation_only_and_get_only(self):
-        letter = self.make()
-        pages = [self.url, self.detail(letter)]
-        self.assertContains(self.client.get(reverse('summaries:analytics')), self.url)
-        for url in pages:
-            response = self.client.get(url)
-            self.assertEqual(response.status_code, 200)
-            self.assertIn('no-store', response.headers['Cache-Control'])
-            self.assertEqual(response.context['app_navigation']['current_section']['label'], 'Аналитика')
-            self.assertEqual(self.client.post(url).status_code, 405)
+    def test_mail_for_active_employees_including_colleagues_get_only(self):
+        letter = self.make(actor=self.admin, subject='Письмо коллеги')
+        inbox = reverse('summaries:mail_inbox')
+        pages = [self.url, self.detail(letter), inbox]
+        self.assertEqual(pages, ['/mail/', f'/mail/{letter.pk}/', '/mail/inbox/'])
+        for user in (self.actor, self.admin):
+            self.client.force_login(user)
+            for url in pages:
+                response = self.client.get(url)
+                self.assertEqual(response.status_code, 200)
+                self.assertIn('no-store', response.headers['Cache-Control'])
+                self.assertEqual(response.context['app_navigation']['current_section']['label'], 'Письма')
+                self.assertEqual(self.client.post(url).status_code, 405)
+                if url == inbox:
+                    self.assertContains(response, 'Входящие')
+                    self.assertNotContains(response, 'Письмо коллеги')
+                else:
+                    self.assertContains(response, 'Письмо коллеги')
         self.client.logout()
         for url in pages:
             self.assertEqual(self.client.get(url).status_code, 302)
-        for user in (self.actor, User.objects.create_superuser('admin-not-in-group')):
+        for user in (User.objects.create_user('no-role'), User.objects.create_superuser('admin-not-in-group')):
             self.client.force_login(user)
             for url in pages:
-                self.assertEqual(self.client.get(url).status_code, 403)
+                self.assertNotContains(self.client.get(url), 'Письмо коллеги', status_code=403)
+        self.actor.is_active = False
+        self.actor.save(update_fields=['is_active'])
         self.client.force_login(self.actor)
-        self.assertNotContains(self.client.get(reverse('summaries:analytics')), self.url)
+        for url in pages:
+            self.assertIn(self.client.get(url).status_code, (302, 403))
+        self.transport.assert_not_called()
 
-    def test_mail_access_follows_employee_analytics_even_for_superusers(self):
+    def test_legacy_links_stay_admin_only_and_employee_analytics_stays_restricted(self):
         letter = self.make()
         self.actor.is_staff = self.actor.is_superuser = True
         self.actor.save(update_fields=['is_staff', 'is_superuser'])
@@ -100,16 +112,14 @@ class MailJournalTests(TestCase):
                 overview = self.client.get(reverse('summaries:analytics'))
                 employees = self.client.get(reverse('summaries:analytics_managers'))
                 self.assertEqual(employees.status_code, expected)
-                for url in (self.url, self.detail(letter)):
+                for url in (reverse('summaries:analytics_mail'), reverse('summaries:analytics_mail_detail', args=[letter.pk])):
                     response = self.client.get(url)
                     self.assertEqual(response.status_code, employees.status_code)
                     if expected == 403:
-                        self.assertNotContains(response, self.url, status_code=403)
                         self.assertNotContains(response, 'first@example.invalid', status_code=403)
-                if expected == 200:
-                    self.assertContains(overview, self.url)
-                else:
-                    self.assertNotContains(overview, self.url)
+                self.assertNotContains(overview, reverse('summaries:analytics_mail'))
+                self.assertContains(overview, self.url)
+                self.assertEqual(self.client.get(self.detail(letter)).status_code, 200)
 
     def test_private_edits_external_marks_and_previews_are_excluded(self):
         SavedEdit.objects.create(actor_id=self.actor.pk, origin_id=self.requests[0].pk, item_ids=[],
@@ -128,6 +138,9 @@ class MailJournalTests(TestCase):
         self.assertEqual(response.context['page'].paginator.count, 0)
 
     def test_group_access_applies_before_stats_and_filters(self):
+        colleague = User.objects.create_user('colleague')
+        colleague.groups.add(Group.objects.get(name='Пользователи'))
+        self.client.force_login(colleague)
         visible = self.make('accepted', sources=self.requests[:1])
         self.make('accepted', group=visible.dispatch, sources=self.requests[1:2])
         with self.settings(FLOW_MAIL_OBJECT_ACCESS=lambda user, obj: obj.pk != self.requests[1].pk):
@@ -141,15 +154,17 @@ class MailJournalTests(TestCase):
         self.assertEqual(self.client.get(self.url).context['tiles'][0][2], 0)
 
     def test_confirmed_manifest_is_escaped_with_only_visible_recipient_results(self):
+        self.client.force_login(self.actor)
         letter = self.make(sources=self.requests[:2])
         response = self.client.get(self.detail(letter))
-        for text in ('Сотрудник Первый', 'По указанию директора', 'Договор.pdf', 'first@example.invalid',
-                     'second@example.invalid', 'Отправлено', 'Реальный текст &lt;script&gt;', 'ZS-' + str(letter.pk)):
+        for text in ('Сотрудник Первый', 'Договор.pdf', 'first@example.invalid',
+                     'second@example.invalid', 'Отправлено', 'Реальный текст &lt;script&gt;'):
             self.assertContains(response, text)
         for source in self.requests[:2]:
             self.assertContains(response, reverse('insurance_requests:request_detail', args=[source.pk]))
         for page in (response, self.client.get(self.url)):
-            for text in ('SECRET-PREVIEW', 'PRIVATE-', str(letter.dispatch.key), '<script>hidden()', 'SMTP'):
+            for text in ('SECRET-PREVIEW', 'PRIVATE-', str(letter.dispatch.key), '<script>hidden()', 'SMTP',
+                         'ZS-' + str(letter.pk), 'По указанию директора'):
                 self.assertNotContains(page, text)
         self.transport.assert_not_called()
 
@@ -159,7 +174,8 @@ class MailJournalTests(TestCase):
             self.make(state)
         response = self.client.get(self.url, {'status': 'active'})
         self.assertEqual({key: amount for key, label, amount in response.context['tiles']},
-                         {'': 9, 'accepted': 1, 'partial': 1, 'failed': 1, 'unknown': 1, 'active': 3, 'stopped': 2})
+                         {'': 9, 'attention': 3, 'accepted': 1, 'partial': 1, 'failed': 1, 'unknown': 1,
+                          'active': 3, 'stopped': 2})
         self.assertEqual({row['state'] for row in response.context['rows']}, {'queued', 'pending', 'sending'})
         self.assertContains(response, 'status=unknown')
 
@@ -192,6 +208,18 @@ class MailJournalTests(TestCase):
             response = self.client.get(self.url, {'q': value})
             self.assertEqual([r['id'] for r in response.context['rows']], [group.pk])
         self.assertFalse(self.client.get(self.url, {'q': str(uuid4())}).context['rows'])
+
+    def test_return_to_filtered_page_and_follow_links_from_inbox(self):
+        letter = self.make()
+        query = '?kind=quote&actor=me&page=2'
+        expected = (self.url + query).replace('&', '&amp;')
+        self.client.force_login(self.actor)
+        for url in (self.detail(letter), reverse('summaries:mail_inbox')):
+            response = self.client.get(url + query)
+            self.assertContains(response, f'href="{expected}"')
+        page = self.client.get(self.url + query)
+        self.assertContains(page, self.detail(letter) + query.replace('&', '&amp;'))
+        self.transport.assert_not_called()
 
     def test_find_from_copied_reply_and_open_each_position(self):
         # An employee can paste the entire line, quoted text or the mail client header.

@@ -1,6 +1,8 @@
 from django.contrib.auth.models import Group, User
-from django.test import Client, TestCase
-from django.urls import reverse
+from django.test import Client, RequestFactory, TestCase
+from django.urls import resolve, reverse
+
+from onlineservice.context_processors import navigation_context
 
 
 class AnalyticsPlaceholderAccessTests(TestCase):
@@ -121,6 +123,56 @@ class AnalyticsPlaceholderAccessTests(TestCase):
         self.assertNotIn('Статистика', section_labels)
         self.assertNotIn('Справка', section_labels)
         self.assertNotContains(response, 'Своды / Аналитика')
+
+    def test_mail_is_a_single_top_level_link_for_both_employee_roles(self):
+        outbox = reverse('summaries:mail_outbox')
+        for user, role in ((self.regular_user, 'Пользователь'), (self.admin_user, 'Администратор')):
+            with self.subTest(role=role):
+                self.client.force_login(user)
+                response = self.client.get(reverse('summaries:analytics'))
+                navigation = response.context['app_navigation']
+                items = navigation['main_items']
+                labels = [item['label'] for item in items]
+                pos = labels.index('Письма')
+                self.assertEqual(labels[pos - 1:pos + 2], ['Сделки', 'Письма', 'Аналитика'])
+                self.assertEqual(items[pos]['url'], outbox)
+                self.assertEqual(items[pos]['children'], [])
+                self.assertFalse(items[pos]['active'])
+                self.assertTrue(items[pos + 1]['active'])
+                self.assertNotIn('Письма', [child['label'] for child in items[pos + 1]['children']])
+                self.assertNotIn('Письма', [link['label'] for link in navigation['section_items']])
+                self.assertContains(response, f'href="{outbox}"', count=1)
+                self.assertNotContains(response, reverse('summaries:analytics_mail'))
+                self.assertNotContains(response, 'Журнал писем')
+                self.assertEqual(response.context['app_user']['role'], role)
+
+    def test_mail_pages_keep_one_active_section_and_return_to_filtered_list(self):
+        outbox = reverse('summaries:mail_outbox')
+        details = reverse('summaries:mail_detail', args=['00000000-0000-0000-0000-000000000001'])
+        for path, title in ((outbox, 'Исходящие'), (reverse('summaries:mail_inbox'), 'Входящие'),
+                            (details, 'Карточка письма')):
+            with self.subTest(path=path):
+                request = RequestFactory().get(path, {'kind': 'reminder', 'page': '2'})
+                request.resolver_match = resolve(path)
+                request.user = self.regular_user
+                context = navigation_context(request)
+                navigation = context['app_navigation']
+                self.assertEqual([item['label'] for item in navigation['main_items'] if item['active']], ['Письма'])
+                self.assertEqual(navigation['current_section']['label'], 'Письма')
+                self.assertEqual(navigation['current_page'], title)
+                self.assertEqual(navigation['section_items'], [])
+                self.assertEqual(navigation['breadcrumbs'][0]['url'], f'{outbox}?kind=reminder&page=2')
+                self.assertEqual(context['app_layout']['mode'], 'wide')
+
+    def test_mail_menu_is_hidden_without_active_employee_access(self):
+        self.regular_user.is_active = False
+        for user in (None, User.objects.create_user('guest'), User.objects.create_user('root', is_superuser=True),
+                     self.regular_user):
+            with self.subTest(user=user):
+                request = RequestFactory().get('/')
+                request.user = user
+                items = navigation_context(request)['app_navigation']['main_items']
+                self.assertNotIn('Письма', [item['label'] for item in items])
 
     def test_manager_analytics_pages_do_not_activate_summaries_menu(self):
         self.client.login(username='analytics_admin', password='testpass123')

@@ -1,13 +1,13 @@
 """
 URL маршруты для приложения summaries (Своды)
 """
-from django.urls import path
+from django.urls import include, path
 from django.views.generic import RedirectView
 from . import mail_views, policy_views, views
 
 app_name = 'summaries'
 
-urlpatterns = [
+summary_patterns = [
     path('<int:summary_id>/policy/start/', policy_views.start, name='policy_start'),
     path('<int:summary_id>/policy/variant/', policy_views.choose_variant, name='policy_variant'),
     # Основные страницы
@@ -19,8 +19,8 @@ urlpatterns = [
     path('statistics/', RedirectView.as_view(pattern_name='summaries:analytics')),
     path('statistics/export/', RedirectView.as_view(pattern_name='summaries:analytics')),
     path('analytics/', views.analytics_placeholder, name='analytics'),
-    path('analytics/mail/', mail_views.journal, name='analytics_mail'),
-    path('analytics/mail/<uuid:pk>/', mail_views.detail, name='analytics_mail_detail'),
+    path('analytics/mail/', mail_views.legacy_journal, name='analytics_mail'),
+    path('analytics/mail/<uuid:pk>/', mail_views.legacy_detail, name='analytics_mail_detail'),
     path('analytics/parser-edits/', views.analytics_parser_edits, name='analytics_parser_edits'),
     path('analytics/post-creation/', views.analytics_post_creation, name='analytics_post_creation'),
     # «Страховые предложения» удалены (analytics_redesign_2026_09, задача 1.2) — ценовой разбор сделок
@@ -69,4 +69,11 @@ urlpatterns = [
     # Загрузка ответов компаний
     path('<int:summary_id>/upload-company-response/', views.upload_company_response, name='upload_company_response'),
     path('<int:summary_id>/upload-multiple-company-responses/', views.upload_multiple_company_responses, name='upload_multiple_company_responses'),
+]
+
+urlpatterns = [
+    path('summaries/', include(summary_patterns)),
+    path('mail/', mail_views.journal, name='mail_outbox'),
+    path('mail/inbox/', mail_views.inbox, name='mail_inbox'),
+    path('mail/<uuid:pk>/', mail_views.detail, name='mail_detail'),
 ]

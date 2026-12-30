@@ -1,0 +1,19 @@
+{% load summary_extras %}
+<header class="an-head am-head">
+    <h1 class="an-title">Письма</h1>
+    <nav class="an-seg am-tabs" aria-label="Папки писем">
+        <a href="{% url 'summaries:mail_outbox' %}{% qs_replace %}" {% if not inbox %}class="is-active" aria-current="page"{% endif %}>
+            <i class="bi bi-envelope" aria-hidden="true"></i> Исходящие
+        </a>
+        <a href="{% url 'summaries:mail_inbox' %}{% qs_replace %}" {% if inbox %}class="is-active" aria-current="page"{% endif %}>
+            <i class="bi bi-inbox" aria-hidden="true"></i> Входящие
+        </a>
+    </nav>
+    {% if letter %}
+        <a class="an-btn" href="{% url 'summaries:mail_outbox' %}{% qs_replace %}">
+            <i class="bi bi-arrow-left" aria-hidden="true"></i> К списку писем
+        </a>
+    {% elif not inbox %}
+        <a href="{% qs_replace %}" class="an-btn"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Обновить</a>
+    {% endif %}
+</header>
