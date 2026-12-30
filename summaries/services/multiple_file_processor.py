@@ -10,7 +10,9 @@ from django.db import transaction, OperationalError
 
 from ..models import InsuranceSummary, InsuranceOffer
 from ..exceptions import ExcelProcessingError, DuplicateOfferError, InvalidFileFormatError
-from .excel_services import ExcelResponseProcessor, get_excel_response_processor
+from .excel_services import (
+    ExcelResponseProcessor, ResponseTargetMismatch, get_excel_response_processor, validate_response_target,
+)
 
 
 class MultipleFileProcessor:
@@ -240,6 +242,12 @@ class MultipleFileProcessor:
                 response_warnings=processing_result.get('response_warnings', []),
             )
             
+        except ResponseTargetMismatch as e:
+            return self._create_file_result(
+                file_name=file.name, file_index=index, success=False,
+                error_message=str(e), error_type=e.code,
+            )
+
         except DuplicateOfferError as e:
             # Обработка ошибок дубликатов
             processing_time = time.time() - start_time
@@ -412,6 +420,8 @@ class MultipleFileProcessor:
             self.logger.debug(f"DUPLICATE_CHECK_SUCCESS - Дубликаты не найдены | filename={file.name}")
             return None
             
+        except ResponseTargetMismatch:
+            raise
         except Exception as e:
             # Если произошла ошибка при предварительной проверке,
             # логируем её и продолжаем обработку (дубликаты будут обнаружены позже)
@@ -453,7 +463,7 @@ class MultipleFileProcessor:
                 'row_warnings': kwargs.get('row_warnings', []),
                 'coverage_territory': kwargs.get('coverage_territory', ''),
                 'template_version': kwargs.get('template_version', 1),
-                # Предупреждения шаблона ответа V2 (например, файл сформирован для другого свода)
+                # Предупреждения шаблона ответа V2
                 'response_warnings': kwargs.get('response_warnings', []),
             })
         else:
@@ -477,6 +487,7 @@ class MultipleFileProcessor:
         """
         self.logger.debug(f"FILE_INFO_EXTRACTION_START - Начало извлечения информации | filename={file.name}")
         
+        workbook = None
         try:
             import openpyxl
             from io import BytesIO
@@ -490,6 +501,8 @@ class MultipleFileProcessor:
             
             # Открываем Excel файл
             workbook = openpyxl.load_workbook(BytesIO(file_content), read_only=True)
+            # Иначе чужой ответ от того же страховщика выглядит как дубликат.
+            validate_response_target(workbook, self.summary)
             worksheet = workbook.active
             
             # Пытаемся найти название компании (обычно в ячейке B2)
@@ -500,7 +513,6 @@ class MultipleFileProcessor:
             
             if not company_name:
                 self.logger.debug(f"FILE_INFO_EXTRACTION_NO_COMPANY - Не удалось извлечь название компании | filename={file.name}")
-                workbook.close()
                 return None
             
             # Пытаемся найти годы страхования (обычно в строках с данными)
@@ -523,9 +535,7 @@ class MultipleFileProcessor:
                         years.append(year)
                 except (ValueError, TypeError):
                     continue
-            
-            workbook.close()
-            
+
             if not years:
                 self.logger.debug(f"FILE_INFO_EXTRACTION_NO_YEARS - Не удалось извлечь годы страхования | filename={file.name}")
                 return None
@@ -540,12 +550,17 @@ class MultipleFileProcessor:
                 'years': years
             }
             
+        except ResponseTargetMismatch:
+            raise
         except Exception as e:
             self.logger.debug(
                 f"FILE_INFO_EXTRACTION_ERROR - Ошибка при извлечении информации | "
                 f"filename={file.name} | error={str(e)}"
             )
             return None
+        finally:
+            if workbook is not None:
+                workbook.close()
 
     def _check_existing_offers(self, company_name: str, years: List[int]) -> List[Dict[str, Any]]:
         """

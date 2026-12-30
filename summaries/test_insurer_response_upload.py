@@ -6,6 +6,8 @@ docs/improvement_plans/insurer_response_v2.md, §6 и §8. Контур V2 (ст
 import json
 from decimal import Decimal
 from io import BytesIO
+from unittest.mock import patch
+from uuid import uuid4
 
 from django.contrib.auth.models import Group, User
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -17,7 +19,8 @@ from insurance_requests.models import InsuranceRequest
 from summaries.exceptions import MissingDataError
 from summaries.models import InsuranceCompany, InsuranceOffer, InsuranceSummary, InsurerResponse
 from summaries.response_template import SHEET_TITLE, V1_TEMPLATE_PATH, build_v2
-from summaries.services.excel_services import ExcelResponseProcessor
+from summaries.services import company_statuses
+from summaries.services.excel_services import ExcelResponseProcessor, ResponseTargetMismatch
 
 XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 
@@ -178,20 +181,40 @@ class StrictContourTests(InsurerResponseUploadBase):
         with self.assertRaises(MissingDataError):
             self._process(self._v2(self.property_summary, generic=True), self.property_summary, self.superuser)
 
-    def test_template_for_other_request_gives_warning(self):
-        # шаблон скачан со страницы другой заявки (имущество), загружен в свод КАСКО
-        content = _fill(load_workbook(BytesIO(build_v2(self.property_request))))
-        result = self._process(content, self.casco_summary, self.superuser)
-        self.assertEqual(len(result['response_warnings']), 1)
-        self.assertIn(f'для другой заявки (#{self.property_request.pk})', result['response_warnings'][0])
-        self.assertIn('ТС-20848-ЛА-КЗ', result['response_warnings'][0])
+    def test_wrong_target_blocks_import_for_staff_and_admin(self):
+        # Оба идентификатора сверяются независимо, даже если один из них совпал.
+        for source, summary_id, expected in (
+            (self.property_request, None, f'для заявки №{self.property_request.pk}'),
+            (self.property_request, self.casco_summary.pk, f'для заявки №{self.property_request.pk}'),
+            (self.casco_request, self.property_summary.pk, f'для свода №{self.property_summary.pk}'),
+        ):
+            content = _fill(load_workbook(BytesIO(build_v2(source, summary_id))))
+            for user in (self.staff, self.superuser):
+                with self.subTest(expected=expected, user=user):
+                    with self.assertRaises(ResponseTargetMismatch) as ctx:
+                        self._process(content, self.casco_summary, user)
+                    self.assertIn(expected, str(ctx.exception))
+                    self.assertFalse(InsuranceOffer.objects.exists())
+                    self.assertFalse(InsurerResponse.objects.exists())
 
     def test_early_summary_template_checked_by_summary(self):
-        # шаблон, скачанный со свода до появления номера заявки в _meta
+        # Шаблон со свода до появления номера заявки в _meta.
         wb = load_workbook(BytesIO(build_v2(self.casco_request, 999)))
         wb['_meta']['A3'] = wb['_meta']['B3'] = None
-        result = self._process(_fill(wb), self.casco_summary, self.superuser)
-        self.assertIn('сформирован для свода #999', result['response_warnings'][0])
+        content = _fill(wb)
+        with self.assertRaisesRegex(ResponseTargetMismatch, 'для свода №999'):
+            self._process(content, self.casco_summary, self.superuser)
+        wb = load_workbook(BytesIO(content))
+        wb['_meta']['B2'] = str(self.casco_summary.pk)
+        self.assertTrue(self._process(_fill(wb), self.casco_summary, self.superuser)['success'])
+
+    def test_unreadable_target_is_rejected_without_echoing_input(self):
+        wb = load_workbook(BytesIO(build_v2(self.casco_request)))
+        wb['_meta']['B3'] = 'поврежденный номер'
+        with self.assertRaises(ResponseTargetMismatch) as ctx:
+            self._process(_fill(wb), self.casco_summary, self.staff)
+        self.assertNotIn('поврежденный номер', str(ctx.exception))
+        self.assertFalse(InsuranceOffer.objects.exists())
 
     def test_own_request_template_has_no_warning(self):
         content = _fill(load_workbook(BytesIO(build_v2(self.casco_request))))
@@ -204,7 +227,7 @@ class StrictContourTests(InsurerResponseUploadBase):
 
 
 class StaffContourTests(InsurerResponseUploadBase):
-    """Контур V1 — сотрудники: загрузка как раньше, ничего нового не отклоняется."""
+    """Контур V1 — прежние правила заполнения дополнительных блоков."""
 
     def test_old_template_works_as_before_without_block_values(self):
         result = self._process(self._v1(), self.property_summary, self.staff)
@@ -237,6 +260,68 @@ class InsurerResponseSyncTests(InsurerResponseUploadBase):
         self.assertTrue(InsurerResponse.objects.filter(summary=self.property_summary).exists())
         offers.last().delete()
         self.assertFalse(InsurerResponse.objects.filter(summary=self.property_summary).exists())
+
+
+@override_settings(RESPONSE_TEMPLATE_V2_FOR_ALL=True)
+class BatchResponseTargetTests(InsurerResponseUploadBase):
+    def setUp(self):
+        self.client.force_login(self.staff)
+        batch = uuid4()
+        self.first, self.second = [
+            InsuranceRequest.objects.create(
+                client_name='Тест', inn='0000000004', dfa_number='Тест 4', insurance_type='КАСКО',
+                source_batch_id=batch, item_no=n, item_count=2, brand='DemoCar', model=f'M4{n}',
+            )
+            for n in (1, 2)
+        ]
+        self.target = InsuranceSummary.objects.create(request=self.second, status='collecting')
+        company_statuses.init_for_summary(self.target)
+        self.company = InsuranceCompany.objects.get(name='Согаз')
+        company_statuses.set_status(self.target, self.company.pk, 'requested', user=self.staff)
+        self.wrong = _fill(load_workbook(BytesIO(build_v2(self.first))), years=2)
+        self.correct = _fill(load_workbook(BytesIO(build_v2(self.second))), years=2)
+
+    def bulk(self, *files):
+        response = self.client.post(
+            reverse('summaries:upload_multiple_company_responses', args=[self.target.pk]),
+            {'excel_files': [_upload(data, f'ответ-{n}.xlsx') for n, data in enumerate(files)]},
+        )
+        self.assertEqual(response.status_code, 200)
+        return response.json()
+
+    def test_sibling_refused_before_writes_in_both_forms_then_correct_file_succeeds(self):
+        with patch('summaries.services.insurer_response.attach_source_file') as attach:
+            single = self.client.post(
+                reverse('summaries:upload_company_response', args=[self.target.pk]),
+                {'excel_file': _upload(self.wrong)},
+            )
+            self.assertEqual(single.status_code, 400)
+            self.assertEqual(single.json()['error_type'], 'response_target_mismatch')
+            rejected = self.bulk(self.wrong)['results'][0]
+            self.assertFalse(rejected['success'])
+            self.assertEqual(rejected['error_type'], 'response_target_mismatch')
+            self.assertEqual(single.json()['error'], rejected['error_message'])
+            self.assertIn('объект 1 из 2 (DemoCar M41)', rejected['error_message'])
+            self.assertIn('объект 2 из 2 (DemoCar M42)', rejected['error_message'])
+            attach.assert_not_called()
+        self.assertFalse(InsuranceOffer.objects.exists())
+        self.assertFalse(InsurerResponse.objects.exists())
+        self.assertEqual(self.target.company_statuses.get(company=self.company).status, 'requested')
+        self.assertEqual(self.bulk(self.correct)['successful_files'], 1)
+        self.assertEqual(self.target.offers.count(), 2)
+        self.assertEqual(self.target.company_statuses.get(company=self.company).status, 'offered')
+
+    def test_mixed_batch_only_saves_right_file_and_preserves_duplicate_protection(self):
+        # Сначала правильный файл. Ошибка чужой позиции приоритетнее проверки дублей.
+        result = self.bulk(self.correct, self.wrong, self.correct)
+        self.assertEqual((result['successful_files'], result['failed_files']), (1, 2))
+        saved, wrong, duplicate = result['results']
+        self.assertTrue(saved['success'])
+        self.assertEqual(wrong['error_type'], 'response_target_mismatch')
+        self.assertEqual(duplicate['error_type'], 'duplicate_offer')
+        self.assertEqual(self.target.offers.count(), 2)
+        with self.target.insurer_responses.get().source_file.open('rb') as stored:
+            self.assertEqual(stored.read(), self.correct)
 
 
 class UploadEndpointsTests(InsurerResponseUploadBase):

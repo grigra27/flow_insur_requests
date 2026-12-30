@@ -50,6 +50,19 @@ class ResponseV2UiTests(ResponseV2Base):
         self.client.force_login(user)
         return self.client.get(reverse('summaries:summary_detail', args=[self.summary.pk]))
 
+    def test_upload_label_identifies_current_batch_position(self):
+        from uuid import uuid4
+
+        self.assertContains(self._detail(self.staff), 'Файлы с предложениями')
+        InsuranceRequest.objects.filter(pk=self.summary.request_id).update(
+            source_batch_id=uuid4(), item_no=2, item_count=3, brand='DemoMill', model='M42',
+        )
+        html = self._detail(self.staff).content.decode()
+        section = html.split('id="company-response-form"', 1)[1].split('</form>', 1)[0]
+        self.assertIn('Объект 2 из 3', section)
+        self.assertIn('DemoMill M42', section)
+        self.assertIn('только по этому объекту', section)
+
     def test_no_response_template_on_summary_page(self):
         # шаблон ответа — в комплекте на странице заявки, на карточке свода его нет
         for user in (self.superuser, self.admin, self.staff):

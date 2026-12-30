@@ -1844,6 +1844,7 @@ def upload_company_response(request, summary_id):
     Требования: 1.3, 2.1, 4.3, 5.1, 5.2, 5.3, 5.4, 5.5
     """
     from .services import get_excel_response_processor
+    from .services.excel_services import ResponseTargetMismatch
     from .services import ExcelProcessingError, InvalidFileFormatError, MissingDataError, InvalidDataError, RowProcessingError
     from .forms import CompanyResponseUploadForm
     
@@ -1978,6 +1979,9 @@ def upload_company_response(request, summary_id):
             }
         })
         
+    except ResponseTargetMismatch as e:
+        return JsonResponse({'success': False, 'error': str(e), 'error_type': e.code}, status=400)
+
     except InvalidFileFormatError as e:
         # Улучшенная обработка ошибок формата файла (требование 3.4, 4.3)
         error_details = str(e)

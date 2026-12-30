@@ -652,13 +652,23 @@
                     <form id="company-response-form" method="POST" action="{% url 'summaries:upload_multiple_company_responses' summary.pk %}" enctype="multipart/form-data">
                         {% csrf_token %}
                         <div class="mb-3">
-                            <label for="company-response-files" class="form-label">Файлы с предложениями</label>
+                            <label for="company-response-files" class="form-label">
+                                {% if summary.request.item_count > 1 %}
+                                <strong>Объект {{ summary.request.item_no }} из {{ summary.request.item_count }}</strong>{% if summary.request.object_display_name %} · {{ summary.request.object_display_name|truncatechars:100 }}{% endif %}
+                                {% else %}
+                                Файлы с предложениями
+                                {% endif %}
+                            </label>
                             <input type="file" class="form-control" id="company-response-files" 
                                    name="excel_files" accept=".xlsx" multiple required>
                             <div class="form-text">
                                 <i class="bi bi-info-circle"></i> 
-                                Выберите один или несколько Excel файлов (.xlsx) с предложениями от страховых компаний.
-                                Максимум 10 файлов, размер каждого до 1MB, общий размер до 10MB.
+                                {% if summary.request.item_count > 1 %}
+                                Выберите ответы разных компаний только по этому объекту.
+                                {% else %}
+                                Выберите файлы с предложениями страховых компаний.
+                                {% endif %}
+                                До 10 файлов Excel (.xlsx) по 1 МБ каждый.
                             </div>
                         </div>
                     

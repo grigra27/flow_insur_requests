@@ -219,6 +219,7 @@ class WorkflowTests(WorkflowFixture):
         self.assertFalse(self.api.confirmed)
 
     def test_batch_default_counts_and_overlap(self):
+        self.source.model = 'M41'  # одинаковые модели должны различаться сразу по началу имени
         self.batch(3)
         self.assertEqual(self.client.get(self.path('editor')).context['mode'], 'batch_common')
         single = self.prepare(mode='single', count=2)
@@ -227,9 +228,16 @@ class WorkflowTests(WorkflowFixture):
         self.assertEqual(batch.preview['totals'], dict(letters=2, bcc=2, objects=3, insurers=2))
         for letter in batch.letters.all():
             self.assertEqual(len(letter.content['files']), 4)
+            self.assertEqual([f['filename'] for f in letter.content['manifest']['files']],
+                             ['Заявка на партию — DEMO-001.pdf'] +
+                             [f'0{n} M41 — DEMO-001 — ответ.xlsx' for n in range(1, 4)])
             self.assertIn('Приписка 2', letter.content['body'])
         separate = self.prepare(mode='batch_separate', count=2)
         self.assertEqual(separate.preview['totals']['letters'], 6)
+        for letter in separate.letters.all():
+            prefix = f"0{letter.content['items'][0]['position']} M41 — DEMO-001 — "
+            self.assertEqual([f['filename'] for f in letter.content['manifest']['files']],
+                             [prefix + 'заявка.pdf', prefix + 'ответ.xlsx'])
         self.confirm(batch)
         with self.assertRaises(policy.Invalid):
             self.confirm(single)
@@ -310,10 +318,27 @@ class WorkflowTests(WorkflowFixture):
         retry = self.prepare(kind='retry', previous=prior).letters.get()
         self.assertEqual(retry.content['to'], ['second@example.invalid'])
         self.assertEqual(retry.content['items'], prior.content['items'])
-        self.assertEqual(len(retry.content['manifest']['files']), 2)
+        self.assertEqual(retry.content['manifest']['files'], prior.content['manifest']['files'])
         ledger.observe(letter.pk, answer)
         ct = ContentType.objects.get_for_model(SummaryCompanyStatus)
         self.assertEqual(StatusEvent.objects.filter(content_type=ct, object_id=row.pk, to_status='requested').count(), 1)
+
+    def test_batch_retry_keeps_previous_file_names_and_uploads(self):
+        self.batch(2)
+        old_names = ['Заявка на партию — DEMO-001.pdf',
+                     'Ответ страховщика — DEMO-001 (объект 1 из 2).xlsx',
+                     'Ответ страховщика — DEMO-001 (объект 2 из 2).xlsx']
+        with patch('flow_mail.composer.kit_filename', side_effect=old_names):
+            group = self.confirm(self.prepare(mode='batch_common'))
+        letter = group.letters.get()
+        answer = self.api.operation(str(letter.pk))
+        answer['recipients'][0].update(state='rejected', code=550)
+        prior = ledger.observe(letter.pk, dict(answer, state='failed'))
+        retry = self.prepare(mode='batch_common', kind='retry', previous=prior).letters.get()
+        files = retry.content['manifest']['files']
+        self.assertEqual([f['filename'] for f in files], old_names)
+        self.assertEqual(files, prior.content['manifest']['files'])
+        self.assertEqual(len(self.api.uploads), 3)
 
     def test_external_mark_and_late_success(self):
         group = self.confirm(self.prepare())

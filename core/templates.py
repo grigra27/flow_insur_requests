@@ -13,6 +13,8 @@ logger = logging.getLogger(__name__)
 
 class EmailTemplateGenerator:
     """Класс для генерации писем по шаблонам"""
+
+    UPDATE_SUBJECT_PREFIX = 'Изменения · '
     
     # Константы с текстами для каждого сценария франшизы
     FRANCHISE_TEXTS = {
@@ -71,6 +73,19 @@ ${lease_term_text}
     
     # Шаблон ответа страховщика V2 (RESPONSE_TEMPLATE_V2_FOR_ALL): письмо отсылает к приложенному шаблону
     # ответа и его блокам вместо просьб «указать РНПК в ответном письме» (решение владельца 2026-10-07)
+    RESPONSE_INSTRUCTIONS_V2 = (
+        'Данные просим вписать в приложенный шаблон ответа (файл «Ответ страховщика»): по каждому периоду '
+        'страхования (по годам), а также блоки, отмеченные «ЗАПОЛНИТЕ», — в том числе необходимость осмотра '
+        'предмета лизинга. Ответ без заполненных обязательных блоков не может быть принят. Просим в шаблоне '
+        'не использовать формулы.'
+    )
+    BATCH_INSTRUCTIONS_V2 = (
+        '\nКак заполнить шаблоны ответа\n'
+        '1. В каждом файле Excel укажите данные за каждый период страхования (по годам).\n'
+        '2. Заполните все блоки с отметкой «ЗАПОЛНИТЕ», включая сведения о необходимости осмотра предмета лизинга.\n'
+        '3. Вносите значения без формул.\n\n'
+        'Без заполненных обязательных блоков мы не сможем принять ответ.'
+    )
     RESPONSE_TEMPLATE_V2_REPLACEMENTS = (
         ('Просим указать, будут ли прописаны в полисе риски РНПК.',
          'Будут ли прописаны в полисе риски РНПК — просим указать в приложенном шаблоне ответа (блок «Риски РНПК»).'),
@@ -83,10 +98,7 @@ ${lease_term_text}
          'Страхуете ли Вы монтаж и на каких условиях — просим указать в приложенном шаблоне ответа (блок «СМР»).\n'),
         ('Данные просим вписать в прилагаемую таблицу, с занесением данных за каждый период страхования (по годам). '
          'Просим в таблице не использовать формулы, просто заполнить предлагаемые параметры.',
-         'Данные просим вписать в приложенный шаблон ответа (файл «Ответ страховщика»): по каждому периоду '
-         'страхования (по годам), а также блоки, отмеченные «ЗАПОЛНИТЕ», — в том числе необходимость осмотра '
-         'предмета лизинга. Ответ без заполненных обязательных блоков не может быть принят. Просим в шаблоне '
-         'не использовать формулы.'),
+         RESPONSE_INSTRUCTIONS_V2),
     )
 
     def __init__(self, template_path: str = None):
@@ -119,12 +131,13 @@ ${lease_term_text}
         """
         return self.INSURANCE_TYPE_DESCRIPTIONS.get(insurance_type, insurance_type)
     
-    def generate_email_body(self, data: Dict[str, Any]) -> str:
+    def generate_email_body(self, data: Dict[str, Any], *, batch_common: bool = False) -> str:
         """
         Генерирует текст письма на основе данных заявки
         
         Args:
             data: Словарь с данными заявки
+            batch_common: Одно письмо с отдельными шаблонами для всех объектов партии.
             
         Returns:
             Сгенерированный текст письма
@@ -154,6 +167,8 @@ ${lease_term_text}
                         email_body += '\n\n' + conditional
             email_body = self._apply_response_template_v2(
                 email_body, enabled=template_data['response_template_v2'])
+            if template_data['response_template_v2'] and (data.get('item_count') or 0) > 1:
+                email_body = self._batch_response_text(email_body, batch_common)
             if data.get('is_pledged_property'):
                 email_body = self._add_pledge_terms(email_body, data)
             else:
@@ -250,6 +265,19 @@ ${lease_term_text}
         for old, new in self.RESPONSE_TEMPLATE_V2_REPLACEMENTS:
             email_body = email_body.replace(old, new)
         return email_body
+
+    @classmethod
+    def _batch_response_text(cls, body, common):
+        # Файлы партии начинаются с номера объекта. Примечания сотрудника добавляются позже.
+        if not common:
+            return body.replace('файл «Ответ страховщика»', 'файл Excel с номером объекта').replace(
+                'в приложенном Excel-файле «Ответ страховщика»', 'в приложенном шаблоне ответа')
+        return (
+            body.replace(cls.RESPONSE_INSTRUCTIONS_V2, cls.BATCH_INSTRUCTIONS_V2)
+            .replace('в приложенном шаблоне ответа', 'в каждом шаблоне ответа')
+            .replace('в приложенном Excel-файле «Ответ страховщика»', 'в каждом шаблоне ответа')
+            .replace('в поле «Примечание» шаблона ответа', 'в поле «Примечание» каждого шаблона ответа')
+        )
 
     def _get_franchise_text(self, franchise_type: str) -> str:
         """
@@ -517,7 +545,21 @@ ${lease_term_text}
         attachment = data.get('is_attachment_equipment')
         if pledged:
             marker = ' — навесное оборудование' if attachment else ''
-            return f'заявка — залог к {dfa_number}{marker} — {branch} — {object_display_name} — {insurance_period}'
-        if attachment:
-            return f'Заявка — навесное оборудование — ДФА {dfa_number} — {branch} — {object_display_name} — {insurance_period}'
-        return f"заявка {dfa_number} - {branch} - {object_display_name} - {insurance_period}"
+            prefix = f'заявка — залог к {dfa_number}{marker}'
+        elif attachment:
+            prefix = f'Заявка — навесное оборудование — ДФА {dfa_number}'
+        else:
+            prefix = f'заявка {dfa_number}'
+        separator = ' — ' if pledged or attachment else ' - '
+        if (data.get('item_count') or 0) > 1 and data.get('item_no'):
+            prefix += f" · объект {data['item_no']} из {data['item_count']}"
+            # Резервируем место для обновления. Сначала сокращаем филиал, затем название объекта.
+            fixed = separator.join((prefix, '', '', insurance_period))
+            available = 255 - len(self.UPDATE_SUBJECT_PREFIX) - len(fixed)
+            branch_limit = max(12, available - len(object_display_name))
+            if len(branch) > branch_limit:
+                branch = branch[:branch_limit - 1].rstrip() + '…'
+            object_limit = available - len(branch)
+            if len(object_display_name) > object_limit:
+                object_display_name = object_display_name[:max(0, object_limit - 1)].rstrip() + '…'
+        return separator.join((prefix, branch, object_display_name, insurance_period))

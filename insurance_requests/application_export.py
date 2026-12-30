@@ -18,6 +18,7 @@
 """
 from __future__ import annotations
 
+import re
 from decimal import Decimal
 from typing import Optional
 
@@ -426,23 +427,36 @@ def build_batch_application_context(insurance_request) -> dict:
     return context
 
 
+def _kit_part(value: str | None, max_bytes: int) -> str:
+    """Безопасная часть имени для передачи в Полисы и сохранения на диск."""
+    text = ' '.join((value or '').split())
+    text = re.sub(r'[^\w .+(),#№–—-]+', '-', text).strip(' .-')
+    return text.encode('utf-8')[:max_bytes].decode('utf-8', errors='ignore').rstrip(' .-')
+
+
 def kit_filename(insurance_request, kind: str) -> str:
-    """Понятные имена файлов комплекта для страховщика (шаблон ответа V2): одинаковые по ДФА.
+    """Для позиции ставим номер и модель первыми, пока почтовый клиент не сократил имя.
 
     kind: 'application' — заявка PDF, 'batch_application' — PDF на партию, 'response' — шаблон ответа.
     """
-    dfa = (
+    # Сохраняем место для номера позиции, назначения и расширения в пределах
+    # 200 символов почтового сервиса и 255 байт имени файла на диске.
+    dfa = _kit_part(
         insurance_request.dfa_display if insurance_request.is_pledged_property or insurance_request.is_seized_property
-        else insurance_request.dfa_number or f'заявка {insurance_request.pk}'
-    ).replace('/', '-').replace('\\', '-')
-    suffix = ''
-    if (insurance_request.item_count or 0) > 1:
-        suffix = f' (объект {insurance_request.item_no} из {insurance_request.item_count})'
-    if kind == 'application':
-        return f'Заявка — {dfa}{suffix}.pdf'
+        else insurance_request.dfa_number, 160,
+    ) or f'заявка {insurance_request.pk}'
     if kind == 'batch_application':
         return f'Заявка на партию — {dfa}.pdf'
-    return f'Ответ страховщика — {dfa}{suffix}.xlsx'
+    if (insurance_request.item_count or 0) > 1:
+        width = max(2, len(str(insurance_request.item_count)))
+        position = str(insurance_request.item_no).zfill(width) if insurance_request.item_no else f'№{insurance_request.pk}'
+        model = (_kit_part(insurance_request.model, 40) or _kit_part(insurance_request.object_display_name, 40)
+                 or _kit_part(insurance_request.equipment_type, 40) or 'Объект')
+        document = 'заявка.pdf' if kind == 'application' else 'ответ.xlsx'
+        return f'{position} {model} — {dfa} — {document}'
+    if kind == 'application':
+        return f'Заявка — {dfa}.pdf'
+    return f'Ответ страховщика — {dfa}.xlsx'
 
 
 def attachment_disposition(filename: str) -> str:

@@ -13,6 +13,7 @@ from django.test import TestCase
 from django.urls import reverse
 from openpyxl import load_workbook
 
+from insurance_requests.application_export import kit_filename
 from insurance_requests.models import InsuranceRequest
 from summaries.models import InsuranceSummary
 
@@ -69,11 +70,45 @@ class InsurerKitTests(TestCase):
         self.assertTrue(kit['is_batch'])
         titles = [f['title'] for f in kit['files']]
         self.assertEqual(titles[0], 'Заявка на партию — ТС-18022-2-3.pdf')
-        self.assertEqual(titles[1:], [f'Ответ страховщика — ТС-18022-2-3 (объект {n} из 3).xlsx' for n in (1, 2, 3)])
+        self.assertEqual(titles[1:], [f'0{n} Автобус {n} — ТС-18022-2-3 — ответ.xlsx' for n in (1, 2, 3)])
         self.assertEqual([f.get('current', False) for f in kit['files'][1:]], [False, True, False])
         self.assertEqual(kit['template'], kit['files'][2])
         self.assertEqual([f['label'][:13] for f in kit['others']], ['Объект 1 из 3', 'Объект 3 из 3'])
         self.assertIn('?kit=1', kit['files'][0]['url'])
+
+    @mock.patch('insurance_requests.views.render_application_pdf', return_value=b'%PDF-1.4')
+    def test_batch_download_names_match_position_and_template(self, _render):
+        source = self.batch[1]
+        source.brand, source.model, source.dfa_number = 'DemoMill', 'M42', 'Тест 4'
+        source.save()
+        self.client.force_login(self.superuser)
+        pdf = self.client.get(reverse('insurance_requests:export_request_application', args=[source.pk]) + '?kit=1')
+        xlsx = self.client.get(reverse('insurance_requests:download_response_template', args=[source.pk]))
+        for response, name in [(pdf, '02 M42 — Тест 4 — заявка.pdf'), (xlsx, '02 M42 — Тест 4 — ответ.xlsx')]:
+            self.assertEqual(response.status_code, 200)
+            self.assertIn("filename*=UTF-8''" + quote(name), response['Content-Disposition'])
+        self.assertEqual(load_workbook(BytesIO(xlsx.content))['_meta']['B3'].value, source.pk)
+
+    def test_batch_filename_safe_sortable_and_searchable(self):
+        source = self.batch[0]
+        source.item_count = 101
+        source.model = 'М:5/1\\X\r\n\u202e"<>*?|'
+        source.dfa_number = 'ДФА/42'
+        self.assertEqual(kit_filename(source, 'response'), '001 М-5-1-X — ДФА-42 — ответ.xlsx')
+        source.item_no = 101
+        source.model = 'Б' * 255
+        source.dfa_number = 'Ю' * 100
+        for kind, suffix in [('application', 'заявка.pdf'), ('response', 'ответ.xlsx')]:
+            name = kit_filename(source, kind)
+            self.assertTrue(name.startswith('101 Б'))
+            self.assertTrue(name.endswith(suffix))
+            self.assertLessEqual(len(name), 200)
+            self.assertLessEqual(len(name.encode('utf-8')), 255)
+
+    def test_batch_filename_fallback_without_model_or_dfa(self):
+        source = self.batch[0]
+        source.object_description, source.dfa_number = '', ''
+        self.assertEqual(kit_filename(source, 'response'), f'01 Объект — заявка {source.pk} — ответ.xlsx')
 
     def test_template_download_carries_request_and_summary(self):
         summary = InsuranceSummary.objects.create(request=self.request_obj, status='collecting')

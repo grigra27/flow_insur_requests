@@ -1,4 +1,5 @@
 """Журнал подтверждённых писем ЗС. Одно письмо может покрывать несколько заявок."""
+import re
 from datetime import datetime, time, timedelta
 from uuid import UUID
 
@@ -42,6 +43,19 @@ def visible_letters(user):
                     ~Exists(members.exclude(request_id__in=visible))))
 
 
+def letter_code(query):
+    """В письме виден ZS-…, в заголовках ответа тот же номер записан как <zs.…@домен>."""
+    # Почтовые клиенты могут вставлять переносы и невидимые пробелы в длинный код.
+    text = re.sub(r'[\s\u200b\ufeff]', '', query).lstrip('>').lower()
+    message_id = re.fullmatch(
+        r'(?:(?:message-id|in-reply-to|references):)?<?zs\.([a-f0-9-]+)@[^<>]+>?', text)
+    value = message_id[1] if message_id else text.removeprefix('кодзапроса:').removeprefix('zs-')
+    try:
+        return UUID(value)
+    except ValueError:
+        return None
+
+
 class MailFilters(forms.Form):
     start_date = forms.DateField(label='С', required=False, input_formats=['%Y-%m-%d'])
     end_date = forms.DateField(label='По', required=False, input_formats=['%Y-%m-%d'])
@@ -49,7 +63,7 @@ class MailFilters(forms.Form):
     company = forms.ChoiceField(label='Страховая компания', required=False)
     kind = forms.ChoiceField(label='Вид письма', required=False, choices=[('', 'Все виды'), *Letter.KINDS])
     status = forms.ChoiceField(required=False, choices=[(key, name) for key, name, _ in BUCKETS])
-    q = forms.CharField(label='Поиск', required=False, max_length=100)
+    q = forms.CharField(label='Поиск', required=False, max_length=320)
 
     def __init__(self, params, actors, companies):
         super().__init__(params)
@@ -82,18 +96,17 @@ class MailFilters(forms.Form):
                 letters = letters.filter(**{field: data[key]})
         q = data['q']
         if q:
-            try:
-                code = UUID(q.upper().removeprefix('ZS-'))
-            except ValueError:
-                search = request_dfa_search(q)
-                number = q.lstrip('№# ').strip()
-                if number.isascii() and number.isdigit() and len(number) <= 18:
-                    search |= Q(pk=int(number))
-                matches = InsuranceRequest.objects.filter(search).order_by().values('pk')
-                letters = letters.filter(Exists(Item.objects.filter(letter_id=OuterRef('pk'),
-                                                                  request_id__in=matches)))
-            else:
-                letters = letters.filter(pk=code)
+            code = letter_code(q)
+            if code is not None:
+                return letters.filter(pk=code)
+            search = request_dfa_search(q)
+            number = q.lstrip('№# ').strip()
+            if number.isascii() and number.isdigit() and len(number) <= 18:
+                search |= Q(pk=int(number))
+            matches = InsuranceRequest.objects.filter(search).order_by().values('pk')
+            linked = Item.objects.filter(letter_id=OuterRef('pk'), request_id__in=matches)
+            subject = re.sub(r'^(?:(?:re|fwd?|ответ|пересылка)\s*:\s*)+', '', q, flags=re.I) or q
+            letters = letters.filter(Exists(linked) | Q(content__manifest__subject__icontains=subject))
         return letters
 
 

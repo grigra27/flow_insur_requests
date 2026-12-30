@@ -9,6 +9,7 @@ from openpyxl import load_workbook
 from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from django.db import transaction
 
+from insurance_requests.models import InsuranceRequest
 from ..models import InsuranceSummary, InsuranceOffer, InsurerResponse
 from ..exceptions import (
     DuplicateOfferError, ExcelProcessingError, InvalidFileFormatError,
@@ -17,6 +18,62 @@ from ..exceptions import (
 
 logger = logging.getLogger(__name__)
 CURRENCY_SUFFIX_RE = re.compile(r'(?:руб(?:лей|ля|ль)?|р|₽|rub|rur)\.?$', re.IGNORECASE)
+
+
+class ResponseTargetMismatch(ExcelProcessingError):
+    """Именной шаблон нельзя импортировать в чужой свод."""
+
+    code = 'response_target_mismatch'
+
+
+def _target_id(value):
+    if value in (None, ''):
+        return None
+    # Не подставляем произвольный текст из книги ни в сообщение, ни в запрос.
+    text = str(int(value) if isinstance(value, float) and value.is_integer() else value).strip()
+    if not re.fullmatch(r'[0-9]{1,19}', text) or not 0 < int(text) <= 2**63 - 1:
+        raise ResponseTargetMismatch(
+            'Файл не загружен. Не удалось проверить, к какой заявке он относится. '
+            'Попросите страховщика заполнить исходный шаблон.'
+        )
+    return int(text)
+
+
+def _position_label(source):
+    label = f'объект {source.item_no} из {source.item_count}'
+    name = source.object_display_name
+    return f'{label} ({name[:80]})' if name else label
+
+
+def validate_response_target(workbook, summary: InsuranceSummary):
+    """Оба номера обязательны к сверке, если указаны. Общие шаблоны не привязаны."""
+    from ..response_template import META_SHEET, TEMPLATE_VERSION_V2
+
+    if META_SHEET not in workbook.sheetnames:
+        return
+    meta = workbook[META_SHEET]
+    is_v2 = meta['B1'].value == TEMPLATE_VERSION_V2
+    # Ранние персональные шаблоны содержат только свод, до создания свода — только заявку.
+    request_id = _target_id(meta['B3'].value) if is_v2 or meta['A3'].value == 'request_id' else None
+    summary_id = _target_id(meta['B2'].value) if is_v2 or meta['A2'].value == 'summary_id' else None
+    if request_id is not None and request_id != summary.request_id:
+        mismatch = f'Файл для заявки №{request_id}. Открыт свод по заявке №{summary.request_id}.'
+        lookup = {'pk': request_id}
+    elif summary_id is not None and summary_id != summary.pk:
+        mismatch = f'Файл для свода №{summary_id}. Открыт свод №{summary.pk}.'
+        lookup = {'summary__pk': summary_id}
+    else:
+        return
+
+    current = summary.request
+    if current.source_batch_id and current.item_no and (current.item_count or 0) > 1:
+        # Только соседние позиции из той же партии. Других клиентов по номеру из файла не ищем.
+        sibling = InsuranceRequest.objects.filter(source_batch_id=current.source_batch_id, **lookup).first()
+        if sibling and sibling.item_no and sibling.item_count:
+            mismatch = f'В файле — {_position_label(sibling)}. В открытом своде — {_position_label(current)}.'
+    raise ResponseTargetMismatch(
+        f'Файл не загружен. {mismatch} Выберите подходящий файл или откройте нужный свод.'
+    )
 
 
 class ExcelResponseProcessor:
@@ -72,14 +129,6 @@ class ExcelResponseProcessor:
         'Ответ СК «{company}» не загружен: файл в старом шаблоне ответа, а по этой заявке {required} '
         '«{sections}». Отправьте страховщику шаблон ответа V2 (персональный, с карточки свода) '
         'и загрузите заполненный файл.'
-    )
-    SUMMARY_MISMATCH_WARNING = (
-        'Шаблон ответа был сформирован для свода #{expected}, а загружен в свод #{actual} — '
-        'проверьте, что это ответ на нужный запрос.'
-    )
-    REQUEST_MISMATCH_WARNING = (
-        'Шаблон ответа был сформирован для другой заявки (#{expected}), а загружен в свод по заявке '
-        '{actual} — проверьте, что это ответ на нужный запрос.'
     )
 
     # Текст-заглушка в B2 из шаблонов разных лет (сравнение без учёта регистра)
@@ -279,6 +328,7 @@ class ExcelResponseProcessor:
             # Загружаем Excel файл
             self.logger.info("Этап 1: Загрузка Excel файла")
             workbook = self._load_excel_file(file)
+            validate_response_target(workbook, summary)
             worksheet = self._get_worksheet(workbook)
             
             # Извлекаем данные компании
@@ -571,20 +621,6 @@ class ExcelResponseProcessor:
                     required='обязательны блоки' if len(required) > 1 else 'обязателен блок',
                 ))
             return result
-
-        # Шаблон со страницы заявки сверяется по заявке, ранние шаблоны со свода — по своду
-        expected_request = meta['B3'].value if meta['A3'].value == 'request_id' else None
-        expected_summary = meta['B2'].value
-        warning = None
-        if expected_request not in (None, ''):
-            if str(expected_request) != str(summary.request_id):
-                warning = self.REQUEST_MISMATCH_WARNING.format(
-                    expected=expected_request, actual=summary.request.dfa_number or f'#{summary.request_id}')
-        elif expected_summary not in (None, '') and str(expected_summary) != str(summary.pk):
-            warning = self.SUMMARY_MISMATCH_WARNING.format(expected=expected_summary, actual=summary.pk)
-        if warning:
-            self.logger.warning(f"Ответ СК '{company_name}': {warning}")
-            result['warnings'].append(warning)
 
         for section in required:
             if section.key == 'equipment_assembly':

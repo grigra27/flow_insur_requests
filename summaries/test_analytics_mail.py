@@ -193,6 +193,38 @@ class MailJournalTests(TestCase):
             self.assertEqual([r['id'] for r in response.context['rows']], [group.pk])
         self.assertFalse(self.client.get(self.url, {'q': str(uuid4())}).context['rows'])
 
+    def test_find_from_copied_reply_and_open_each_position(self):
+        # An employee can paste the entire line, quoted text or the mail client header.
+        letter = self.make(sources=self.requests, subject='Мельница 42 · партия объектов')
+        self.make(subject='Другая партия')
+        key = str(letter.pk)
+        for query in (
+            f'Код запроса: ZS-{key}', f'> Код запроса:\u00a0zs-{key.upper()}',
+            f'ZS-{key[:10]}\u200b{key[10:]}', f'<zs.{key}@example.invalid>',
+            f'Message-ID: <zs.{key}@example.invalid>', f'In-Reply-To: <zs.{key}@example.invalid>',
+            f'zs.{key}@example.invalid', 'Re: Мельница 42 · партия объектов', 'Мельница 42',
+        ):
+            with self.subTest(query=query):
+                response = self.client.get(self.url, {'q': query})
+                self.assertEqual([r['id'] for r in response.context['rows']], [letter.pk])
+                for source in self.requests:
+                    self.assertContains(response, reverse('insurance_requests:request_detail', args=[source.pk]))
+
+    def test_subject_search_respects_visibility_and_filters(self):
+        subject = 'Партия ' + 'дом ' * 45 + '№45'
+        selected = self.make(subject=subject)
+        self.make(subject=subject, confirmed=False)
+        self.make(subject=subject, sources=self.requests[1:2])
+        with self.settings(FLOW_MAIL_OBJECT_ACCESS=lambda user, obj: obj.pk != self.requests[1].pk):
+            for query in (subject, 'RE: Fwd: ' + subject, 'Ответ: ' + subject):
+                response = self.client.get(self.url, {'q': query})
+                self.assertEqual([r['id'] for r in response.context['rows']], [selected.pk])
+            for q in (subject, f'Код запроса: ZS-{selected.pk}'):
+                response = self.client.get(self.url, {'q': q, 'company': self.other.pk})
+                self.assertFalse(response.context['rows'])
+            for q in ('Re:', f'<other.{selected.pk}@example.invalid>', 'PRIVATE-BCC'):
+                self.assertFalse(self.client.get(self.url, {'q': q}).context['rows'])
+
     def test_deleted_sender_still_has_a_visible_record(self):
         sender = User.objects.create_user('former')
         letter = self.make(actor=sender)

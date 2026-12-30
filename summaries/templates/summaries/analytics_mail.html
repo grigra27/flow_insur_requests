@@ -32,8 +32,8 @@
         <div class="an-field">{{ form.kind.label_tag }}{{ form.kind }}</div>
         <div class="an-field an-field--search">
             <label for="mail-q">Поиск</label>
-            <input class="form-control" id="mail-q" name="q" type="search" maxlength="100"
-                   placeholder="№ заявки, ДФА или письма" value="{{ form.q.value|default:'' }}">
+            <input class="form-control" id="mail-q" name="q" type="search" maxlength="{{ form.q.field.max_length }}"
+                   placeholder="ДФА, № заявки, тема или код" value="{{ form.q.value|default:'' }}">
         </div>
         {% if status %}<input type="hidden" name="status" value="{{ status }}">{% endif %}
         <div class="an-filters__actions">
@@ -77,10 +77,12 @@
                             <div class="am-note">{{ row.recipients.0 }}{% if row.recipients|length > 1 %} и ещё {{ row.recipients|length|add:'-1' }}{% endif %}</div>
                         </td>
                         <td>
-                            {% for source in row.requests|slice:":2" %}
+                            {% for source in row.requests|slice:":3" %}
                             <div><a href="{% url 'insurance_requests:request_detail' source.pk %}" title="{{ source.get_display_name }}">№ {{ source.pk }}</a></div>
                             {% endfor %}
-                            {% if row.requests|length > 2 %}<div class="am-note">ещё {{ row.requests|length|add:'-2' }}</div>{% endif %}
+                            {% if row.requests|length > 3 %}
+                            <a class="am-note" href="{% url 'summaries:analytics_mail_detail' row.id %}{% qs_replace %}">ещё {{ row.requests|length|add:'-3' }}</a>
+                            {% endif %}
                         </td>
                         <td>
                             <span class="am-badge" data-state="{{ row.state }}">{{ row.status }}</span>

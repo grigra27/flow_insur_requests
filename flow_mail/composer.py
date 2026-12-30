@@ -47,18 +47,21 @@ def text_for(sources, kind, prior=None):
         body = s.email_body or generator.generate_email_body(data)
     else:
         subject = f'Заявка на партию · {s.dfa_display} · {len(sources)} поз.'
-        notes = [r.insurer_note.strip() for r in sources]
-        details = ['Просим заполнить отдельный шаблон ответа на каждую позицию.']
+        notes = {r.insurer_note.strip() for r in sources}
+        details = [
+            'Просим заполнить отдельный шаблон Excel для каждого объекта. '
+            'Номер в начале имени файла соответствует номеру объекта.\n'
+        ]
         for r in sources:
             details.append(f'Объект № {r.item_no} — {r.object_display_name}, {r.source_object_count or 1} ед.')
-            if r.insurer_note.strip() and len(set(notes)) > 1:
-                details.append(r.insurer_note.strip())
-        if len(set(notes)) == 1 and notes[0]:
-            details.append('Примечание к заявке\n' + notes[0])
-        data.update(insurer_note='', item_count=1)
-        body = generator._after_greeting(generator.generate_email_body(data), '\n'.join(details))
+            if r.insurer_note.strip() and len(notes) > 1:
+                details.append(f'Примечание к объекту № {r.item_no}\n{r.insurer_note.strip()}')
+        if len(notes) == 1 and s.insurer_note.strip():
+            details.append('\nПримечание к заявке\n' + s.insurer_note.strip())
+        data.update(insurer_note='', item_count=len(sources))
+        body = generator._after_greeting(generator.generate_email_body(data, batch_common=True), '\n'.join(details))
     if kind == 'update':
-        subject = 'Изменения · ' + subject
+        subject = generator.UPDATE_SUBJECT_PREFIX + subject
         body = 'Направляем актуальные условия. Просим учесть изменения при расчёте.\n\n' + body
     return subject, body
 
